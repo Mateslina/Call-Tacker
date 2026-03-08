@@ -1,0 +1,61 @@
+package cz.cvut.fit.calltracker.features.contacts.ui
+
+import android.content.pm.PackageManager
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
+import androidx.core.content.ContextCompat
+import androidx.hilt.navigation.compose.hiltViewModel
+import cz.cvut.fit.calltracker.features.contacts.presentation.ContactsUiEffect
+import cz.cvut.fit.calltracker.features.contacts.presentation.ContactsUiEvent
+import cz.cvut.fit.calltracker.features.contacts.presentation.ContactsViewModel
+
+@Composable
+fun ContactsRoute(
+    contentPadding: PaddingValues,
+    viewModel: ContactsViewModel = hiltViewModel()
+) {
+    val state by viewModel.state.collectAsState()
+    val context = LocalContext.current
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onEvent(ContactsUiEvent.PermissionResult(granted))
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.onEvent(ContactsUiEvent.ScreenOpened)
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.effects.collect { effect ->
+            when (effect) {
+                is ContactsUiEffect.RequestPermission -> {
+                    val granted = ContextCompat.checkSelfPermission(
+                        context,
+                        effect.permission
+                    ) == PackageManager.PERMISSION_GRANTED
+
+                    if (granted) {
+                        viewModel.onEvent(ContactsUiEvent.PermissionResult(true))
+                    } else {
+                        permissionLauncher.launch(effect.permission)
+                    }
+                }
+            }
+        }
+    }
+
+    ContactsScreen(
+        contentPadding = contentPadding,
+        state = state,
+        onQueryChanged = { viewModel.onEvent(ContactsUiEvent.QueryChanged(it)) },
+        onMessageShown = { viewModel.onEvent(ContactsUiEvent.MessageShown) }
+    )
+}
