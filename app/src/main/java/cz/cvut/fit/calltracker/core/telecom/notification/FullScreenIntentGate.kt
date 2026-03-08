@@ -1,25 +1,36 @@
 package cz.cvut.fit.calltracker.core.telecom.notification
 
+import android.app.Activity
 import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.os.Build
 import android.provider.Settings
 
 object FullScreenIntentGate {
 
     fun canUse(context: Context): Boolean {
-        val nm = context.getSystemService(NotificationManager::class.java)
-        return if (Build.VERSION.SDK_INT >= 34) nm.canUseFullScreenIntent() else true
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            return true
+        }
+
+        val notificationManager =
+            context.getSystemService(NotificationManager::class.java)
+
+        return notificationManager.canUseFullScreenIntent()
     }
 
-    fun openSettings(context: Context) {
-        if (Build.VERSION.SDK_INT < 34) return
-        val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
-            data = Uri.parse("package:${context.packageName}")
-            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+    fun openSettings(activity: Activity) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            val intent = Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT).apply {
+                data = android.net.Uri.parse("package:${activity.packageName}")
+            }
+            activity.startActivity(intent)
+        } else {
+            val intent = Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, activity.packageName)
+            }
+            activity.startActivity(intent)
         }
-        context.startActivity(intent)
     }
 }

@@ -8,10 +8,19 @@ import javax.inject.Singleton
 @Singleton
 class CallController @Inject constructor() {
 
-    @Volatile private var currentCall: Call? = null
+    @Volatile
+    private var currentCall: Call? = null
 
     fun setCall(call: Call?) {
         currentCall = call
+    }
+
+    fun clearCall() {
+        currentCall = null
+    }
+
+    fun hasCall(): Boolean {
+        return currentCall != null
     }
 
     fun answer() {
