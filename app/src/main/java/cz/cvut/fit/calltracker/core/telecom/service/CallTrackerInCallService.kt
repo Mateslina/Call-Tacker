@@ -1,8 +1,13 @@
 package cz.cvut.fit.calltracker.core.telecom.service
 
 import android.content.Intent
+import android.os.Build
 import android.telecom.Call
+import android.telecom.CallAudioState
+import android.telecom.CallEndpoint
 import android.telecom.InCallService
+import cz.cvut.fit.calltracker.core.telecom.audio.CallAudioController
+import cz.cvut.fit.calltracker.core.telecom.audio.TelecomServiceBridge
 import cz.cvut.fit.calltracker.core.telecom.controller.CallController
 import cz.cvut.fit.calltracker.core.telecom.notification.CallNotification
 import cz.cvut.fit.calltracker.core.telecom.session.CallSessionManager
@@ -16,26 +21,90 @@ class CallTrackerInCallService : InCallService() {
     @Inject lateinit var callController: CallController
     @Inject lateinit var callSessionManager: CallSessionManager
     @Inject lateinit var callNotification: CallNotification
+    @Inject lateinit var telecomServiceBridge: TelecomServiceBridge
+    @Inject lateinit var callAudioController: CallAudioController
+
+    private var hasLaunchedOngoingScreen = false
+
+    override fun onCreate() {
+        super.onCreate()
+        telecomServiceBridge.attach(this)
+    }
+
+    override fun onDestroy() {
+        telecomServiceBridge.detach(this)
+        super.onDestroy()
+    }
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
 
         callController.setCall(call)
         callSessionManager.onCallAdded(call)
-
         call.registerCallback(callCallback)
 
-        callNotification.showIncoming()
+        refreshAudioRoutes()
+
+        if (call.state == Call.STATE_RINGING) {
+            callNotification.showIncoming()
+        } else {
+            callNotification.showOngoing()
+        }
     }
 
     override fun onCallRemoved(call: Call) {
         super.onCallRemoved(call)
+
+        call.unregisterCallback(callCallback)
 
         callController.clearCall()
         callSessionManager.onCallRemoved()
 
         callNotification.cancelIncoming()
         callNotification.cancelOngoing()
+
+        hasLaunchedOngoingScreen = false
+    }
+
+    @Deprecated("Deprecated by platform on API 34+, kept for pre-34 fallback")
+    override fun onCallAudioStateChanged(audioState: CallAudioState) {
+        super.onCallAudioStateChanged(audioState)
+
+        callSessionManager.updateAudioState(
+            isMuted = audioState.isMuted,
+            isSpeakerOn = audioState.route == CallAudioState.ROUTE_SPEAKER
+        )
+        refreshAudioRoutes()
+    }
+
+    override fun onMuteStateChanged(isMuted: Boolean) {
+        super.onMuteStateChanged(isMuted)
+        callSessionManager.updateAudioState(
+            isMuted = isMuted,
+            isSpeakerOn = callAudioController.getCurrentRoute()?.type ==
+                    cz.cvut.fit.calltracker.core.telecom.audio.AudioRouteType.SPEAKER
+        )
+    }
+
+    override fun onCallEndpointChanged(endpoint: CallEndpoint) {
+        super.onCallEndpointChanged(endpoint)
+        telecomServiceBridge.setCurrentCallEndpoint(endpoint)
+        refreshAudioRoutes()
+    }
+
+    override fun onAvailableCallEndpointsChanged(availableEndpoints: List<CallEndpoint>) {
+        super.onAvailableCallEndpointsChanged(availableEndpoints)
+        telecomServiceBridge.setAvailableCallEndpoints(availableEndpoints)
+        refreshAudioRoutes()
+    }
+
+    private fun refreshAudioRoutes() {
+        val current = callAudioController.getCurrentRoute()
+        val available = callAudioController.getAvailableRoutes()
+        callSessionManager.updateAvailableAudioRoutes(
+            currentRoute = current,
+            availableRoutes = available
+        )
     }
 
     private val callCallback = object : Call.Callback() {
@@ -46,7 +115,6 @@ class CallTrackerInCallService : InCallService() {
             callSessionManager.onCallStateChanged(call, state)
 
             when (state) {
-
                 Call.STATE_RINGING -> {
                     callNotification.showIncoming()
                 }
@@ -54,23 +122,38 @@ class CallTrackerInCallService : InCallService() {
                 Call.STATE_ACTIVE -> {
                     callNotification.cancelIncoming()
                     callNotification.showOngoing()
+                    refreshAudioRoutes()
 
-                    val intent = Intent(
-                        this@CallTrackerInCallService,
-                        OngoingCallActivity::class.java
-                    ).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-                        )
+                    if (!hasLaunchedOngoingScreen) {
+                        hasLaunchedOngoingScreen = true
+
+                        val intent = Intent(
+                            this@CallTrackerInCallService,
+                            OngoingCallActivity::class.java
+                        ).apply {
+                            addFlags(
+                                Intent.FLAG_ACTIVITY_NEW_TASK or
+                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+                            )
+                        }
+
+                        startActivity(intent)
                     }
+                }
 
-                    startActivity(intent)
+                Call.STATE_DIALING,
+                Call.STATE_CONNECTING,
+                Call.STATE_HOLDING -> {
+                    callNotification.cancelIncoming()
+                    callNotification.showOngoing()
+                    refreshAudioRoutes()
                 }
 
                 Call.STATE_DISCONNECTED -> {
                     callNotification.cancelIncoming()
                     callNotification.cancelOngoing()
+                    hasLaunchedOngoingScreen = false
                 }
             }
         }

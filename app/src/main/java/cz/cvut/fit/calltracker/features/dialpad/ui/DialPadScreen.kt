@@ -1,12 +1,20 @@
 package cz.cvut.fit.calltracker.features.dialpad.ui
 
+import android.app.Activity
+import android.app.role.RoleManager
+import android.os.Build
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
@@ -23,6 +31,15 @@ fun DialPadScreen(
     onCallClicked: () -> Unit
 ) {
     val context = LocalContext.current
+
+    // Launcher to handle the result of the Role Manager dialog
+    val roleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == Activity.RESULT_OK) {
+            // Optional: Handle success (e.g., show a Toast or update UI state)
+        }
+    }
 
     Column(
         modifier = Modifier
@@ -68,6 +85,26 @@ fun DialPadScreen(
             onClick = onCallClicked
         ) {
             Text("Call")
+        }
+
+        Spacer(modifier = Modifier.height(16.dp))
+
+        OutlinedButton(
+            onClick = {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    val roleManager = context.getSystemService(RoleManager::class.java)
+                    if (roleManager != null &&
+                        roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) &&
+                        !roleManager.isRoleHeld(RoleManager.ROLE_DIALER)
+                    ) {
+                        // Create the intent and launch it via the launcher
+                        val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
+                        roleLauncher.launch(intent)
+                    }
+                }
+            }
+        ) {
+            Text("Set as default dialer")
         }
     }
 }

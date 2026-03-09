@@ -3,9 +3,10 @@ package cz.cvut.fit.calltracker.core.telecom.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import dagger.hilt.android.EntryPointAccessors
+import androidx.core.content.ContextCompat
 import cz.cvut.fit.calltracker.core.di.CallReceiverEntryPoint
 import cz.cvut.fit.calltracker.core.telecom.ui.OngoingCallActivity
+import dagger.hilt.android.EntryPointAccessors
 
 class CallActionReceiver : BroadcastReceiver() {
 
@@ -23,14 +24,16 @@ class CallActionReceiver : BroadcastReceiver() {
                 callController.answer()
                 callNotification.cancelIncoming()
 
-                context.startActivity(
+                ContextCompat.startActivity(
+                    context,
                     Intent(context, OngoingCallActivity::class.java).apply {
                         addFlags(
                             Intent.FLAG_ACTIVITY_NEW_TASK or
                                     Intent.FLAG_ACTIVITY_SINGLE_TOP or
                                     Intent.FLAG_ACTIVITY_CLEAR_TOP
                         )
-                    }
+                    },
+                    null
                 )
             }
 

@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.Intent
 import android.media.AudioAttributes
 import android.media.RingtoneManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import cz.cvut.fit.calltracker.R
@@ -74,7 +73,7 @@ class CallNotification @Inject constructor(
 
     fun showIncoming() {
         val state = callSessionManager.state.value
-        val number = state.number ?: "Unknown"
+        val callerTitle = state.title
 
         val answerPendingIntent = PendingIntent.getBroadcast(
             context,
@@ -110,7 +109,7 @@ class CallNotification @Inject constructor(
         val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setContentTitle("Incoming call")
-            .setContentText(number)
+            .setContentText(callerTitle)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setPriority(NotificationCompat.PRIORITY_MAX)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
@@ -127,7 +126,8 @@ class CallNotification @Inject constructor(
 
     fun showOngoing() {
         val state = callSessionManager.state.value
-        val number = state.number ?: "Unknown"
+        val callerTitle = state.title
+        val callerSubtitle = state.subtitle ?: state.statusLabel
 
         val hangupPendingIntent = PendingIntent.getBroadcast(
             context,
@@ -153,8 +153,8 @@ class CallNotification @Inject constructor(
 
         val notification = NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Call in progress")
-            .setContentText(number)
+            .setContentTitle(callerTitle)
+            .setContentText(callerSubtitle)
             .setCategory(NotificationCompat.CATEGORY_CALL)
             .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setContentIntent(openCallUiPendingIntent)

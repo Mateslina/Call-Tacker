@@ -19,9 +19,7 @@ class CallController @Inject constructor() {
         currentCall = null
     }
 
-    fun hasCall(): Boolean {
-        return currentCall != null
-    }
+    fun hasCall(): Boolean = currentCall != null
 
     fun answer() {
         currentCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
@@ -33,5 +31,34 @@ class CallController @Inject constructor() {
 
     fun disconnect() {
         currentCall?.disconnect()
+    }
+
+    fun playDtmfTone(digit: Char) {
+        currentCall?.playDtmfTone(digit)
+    }
+
+    fun stopDtmfTone() {
+        currentCall?.stopDtmfTone()
+    }
+
+    fun hold() {
+        currentCall?.hold()
+    }
+
+    fun unhold() {
+        currentCall?.unhold()
+    }
+
+    fun canHold(): Boolean {
+        val details = currentCall?.details ?: return false
+        return details.can(Call.Details.CAPABILITY_HOLD)
+    }
+
+    fun swapConference() {
+        currentCall?.swapConference()
+    }
+
+    fun mergeConference() {
+        currentCall?.mergeConference()
     }
 }

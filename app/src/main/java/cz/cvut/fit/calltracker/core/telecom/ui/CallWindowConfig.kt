@@ -1,11 +1,9 @@
 package cz.cvut.fit.calltracker.core.telecom.ui
 
 import android.app.Activity
-import android.os.Build
 import android.view.WindowManager
 
 fun Activity.configureCallWindow() {
-
     setShowWhenLocked(true)
     setTurnScreenOn(true)
 

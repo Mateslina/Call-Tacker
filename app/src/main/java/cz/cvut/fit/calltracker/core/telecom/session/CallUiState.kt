@@ -1,45 +1,52 @@
 package cz.cvut.fit.calltracker.core.telecom.session
 
-/**
- * UI-facing representation of the current call session.
- *
- * This is the single source of truth for:
- * - activities
- * - notifications
- * - composable functions
- *
- * It intentionally hides the raw telecom API.
- */
+import cz.cvut.fit.calltracker.core.telecom.audio.AudioRouteOption
+import cz.cvut.fit.calltracker.core.telecom.audio.AudioRouteType
+
 data class CallUiState(
-
-    /** Current call lifecycle state */
     val status: CallStatus = CallStatus.Idle,
-
-    /** Phone number of the remote party (if available) */
     val number: String? = null,
-
-    /** Whether the call was incoming */
+    val displayName: String? = null,
+    val formattedNumber: String? = null,
     val isIncoming: Boolean = false,
-
-    /**
-     * Timestamp when the call became ACTIVE.
-     * Uses SystemClock.elapsedRealtime() so it survives
-     * system clock changes.
-     */
-    val connectedAtElapsedRealtime: Long? = null
+    val connectedAtElapsedRealtime: Long? = null,
+    val isMuted: Boolean = false,
+    val isSpeakerOn: Boolean = false,
+    val isKeypadVisible: Boolean = false,
+    val enteredDigits: String = "",
+    val isOnHold: Boolean = false,
+    val canHold: Boolean = false,
+    val canSwap: Boolean = false,
+    val canMerge: Boolean = false,
+    val currentAudioRoute: AudioRouteOption? = null,
+    val availableAudioRoutes: List<AudioRouteOption> = emptyList()
 ) {
 
-    /** True if there is currently any call session */
     val hasCall: Boolean
         get() = status != CallStatus.Idle && status != CallStatus.Disconnected
 
-    /** True if the call is ringing */
-    val isRinging: Boolean
-        get() = status == CallStatus.Ringing
+    val title: String
+        get() = displayName ?: formattedNumber ?: number ?: "Unknown"
 
-    /** True if the call is ongoing (dialing/connecting/active) */
-    val isOngoing: Boolean
-        get() = status == CallStatus.Dialing ||
-                status == CallStatus.Connecting ||
-                status == CallStatus.Active
+    val subtitle: String?
+        get() = if (displayName != null) formattedNumber ?: number else null
+
+    val statusLabel: String
+        get() = when {
+            isOnHold -> "On hold"
+            status == CallStatus.Idle -> "No call"
+            status == CallStatus.Ringing && isIncoming -> "Incoming call"
+            status == CallStatus.Ringing -> "Ringing"
+            status == CallStatus.Dialing -> "Calling…"
+            status == CallStatus.Connecting -> "Connecting…"
+            status == CallStatus.Active -> "In call"
+            status == CallStatus.Disconnected -> "Call ended"
+            else -> "Call"
+        }
+
+    val audioRouteLabel: String
+        get() = currentAudioRoute?.label ?: "Audio"
+
+    val isBluetoothActive: Boolean
+        get() = currentAudioRoute?.type == AudioRouteType.BLUETOOTH
 }
