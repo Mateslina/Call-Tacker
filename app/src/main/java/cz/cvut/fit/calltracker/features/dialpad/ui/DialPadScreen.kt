@@ -1,25 +1,27 @@
 package cz.cvut.fit.calltracker.features.dialpad.ui
 
-import android.app.Activity
-import android.app.role.RoleManager
-import android.os.Build
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Backspace
+import androidx.compose.material.icons.filled.Call
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+
+private const val KEY_SIZE = 72
 
 @Composable
 fun DialPadScreen(
@@ -30,81 +32,224 @@ fun DialPadScreen(
     onClear: () -> Unit,
     onCallClicked: () -> Unit
 ) {
-    val context = LocalContext.current
 
-    // Launcher to handle the result of the Role Manager dialog
-    val roleLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        if (result.resultCode == Activity.RESULT_OK) {
-            // Optional: Handle success (e.g., show a Toast or update UI state)
-        }
-    }
+    val haptics = LocalHapticFeedback.current
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .padding(contentPadding)
-            .padding(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+            .navigationBarsPadding()
+            .padding(horizontal = 28.dp)
     ) {
 
-        Text(text = number.ifBlank { "Enter number" })
+        Spacer(Modifier.height(80.dp))
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = onBackspace) { Text("⌫") }
-            Button(onClick = onClear) { Text("Clear") }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onDigit("1") }) { Text("1") }
-            Button(onClick = { onDigit("2") }) { Text("2") }
-            Button(onClick = { onDigit("3") }) { Text("3") }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onDigit("4") }) { Text("4") }
-            Button(onClick = { onDigit("5") }) { Text("5") }
-            Button(onClick = { onDigit("6") }) { Text("6") }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onDigit("7") }) { Text("7") }
-            Button(onClick = { onDigit("8") }) { Text("8") }
-            Button(onClick = { onDigit("9") }) { Text("9") }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Button(onClick = { onDigit("*") }) { Text("*") }
-            Button(onClick = { onDigit("0") }) { Text("0") }
-            Button(onClick = { onDigit("#") }) { Text("#") }
-        }
-
-        Button(
-            enabled = number.isNotBlank(),
-            onClick = onCallClicked
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(80.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Text("Call")
+            if (number.isNotBlank()) {
+                Text(
+                    text = number,
+                    style = MaterialTheme.typography.displaySmall,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(Modifier.height(24.dp))
 
-        OutlinedButton(
-            onClick = {
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-                    val roleManager = context.getSystemService(RoleManager::class.java)
-                    if (roleManager != null &&
-                        roleManager.isRoleAvailable(RoleManager.ROLE_DIALER) &&
-                        !roleManager.isRoleHeld(RoleManager.ROLE_DIALER)
-                    ) {
-                        // Create the intent and launch it via the launcher
-                        val intent = roleManager.createRequestRoleIntent(RoleManager.ROLE_DIALER)
-                        roleLauncher.launch(intent)
-                    }
+        DialPadKeyRow(
+            keys = listOf(
+                DialKey("1", ""),
+                DialKey("2", "ABC"),
+                DialKey("3", "DEF")
+            )
+        ) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDigit(it)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        DialPadKeyRow(
+            keys = listOf(
+                DialKey("4", "GHI"),
+                DialKey("5", "JKL"),
+                DialKey("6", "MNO")
+            )
+        ) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDigit(it)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        DialPadKeyRow(
+            keys = listOf(
+                DialKey("7", "PQRS"),
+                DialKey("8", "TUV"),
+                DialKey("9", "WXYZ")
+            )
+        ) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDigit(it)
+        }
+
+        Spacer(Modifier.height(10.dp))
+
+        DialPadKeyRow(
+            keys = listOf(
+                DialKey("*", ""),
+                DialKey("0", "+"),
+                DialKey("#", "")
+            )
+        ) {
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            onDigit(it)
+        }
+
+        Spacer(Modifier.height(14.dp))
+
+        BottomActions(
+            hasNumber = number.isNotBlank(),
+            onCallClicked = onCallClicked,
+            onBackspace = onBackspace,
+            onClear = onClear
+        )
+
+        Spacer(Modifier.weight(1f))
+    }
+}
+
+private data class DialKey(
+    val value: String,
+    val letters: String
+)
+
+@Composable
+private fun DialPadKeyRow(
+    keys: List<DialKey>,
+    onDigit: (String) -> Unit
+) {
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceEvenly
+    ) {
+        keys.forEach { key ->
+            DialPadKeyButton(
+                value = key.value,
+                letters = key.letters,
+                onClick = { onDigit(key.value) }
+            )
+        }
+    }
+}
+
+@Composable
+private fun DialPadKeyButton(
+    value: String,
+    letters: String,
+    onClick: () -> Unit
+) {
+
+    Card(
+        modifier = Modifier.size(KEY_SIZE.dp),
+        onClick = onClick,
+        shape = CircleShape,
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLowest
+        )
+    ) {
+
+        Box(
+            modifier = Modifier.fillMaxSize(),
+            contentAlignment = Alignment.Center
+        ) {
+
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+
+                Text(
+                    text = value,
+                    style = MaterialTheme.typography.headlineLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+
+                if (letters.isNotBlank()) {
+                    Text(
+                        text = letters,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun BottomActions(
+    hasNumber: Boolean,
+    onCallClicked: () -> Unit,
+    onBackspace: () -> Unit,
+    onClear: () -> Unit
+) {
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .height(72.dp)
+    ) {
+
+        Surface(
+            modifier = Modifier
+                .align(Alignment.Center)
+                .size(KEY_SIZE.dp),
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primary,
+            onClick = onCallClicked
         ) {
-            Text("Set as default dialer")
+
+            Box(
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Filled.Call,
+                    contentDescription = "Call"
+                )
+            }
+        }
+
+        if (hasNumber) {
+
+            Surface(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .size(KEY_SIZE.dp)
+                    .combinedClickable(
+                        onClick = onBackspace,
+                        onLongClick = onClear
+                    ),
+                shape = CircleShape,
+                color = MaterialTheme.colorScheme.surfaceContainerHigh
+            ) {
+
+                Box(
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Backspace,
+                        contentDescription = "Delete"
+                    )
+                }
+            }
         }
     }
 }
