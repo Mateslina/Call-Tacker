@@ -1,6 +1,9 @@
 package cz.cvut.fit.calltracker.features.contacts.ui
 
+import android.content.Context
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
@@ -18,6 +21,8 @@ import cz.cvut.fit.calltracker.features.contacts.presentation.ContactsViewModel
 @Composable
 fun ContactsRoute(
     contentPadding: PaddingValues,
+    onOpenSearch: () -> Unit,
+    onOpenDetail: (String) -> Unit,
     viewModel: ContactsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -55,7 +60,16 @@ fun ContactsRoute(
     ContactsScreen(
         contentPadding = contentPadding,
         state = state,
-        onQueryChanged = { viewModel.onEvent(ContactsUiEvent.QueryChanged(it)) },
+        onSearchClick = onOpenSearch,
+        onContactClick = onOpenDetail,
+        onAddContactClick = { openInsertContact(context) },
         onMessageShown = { viewModel.onEvent(ContactsUiEvent.MessageShown) }
     )
+}
+
+private fun openInsertContact(context: Context) {
+    val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
+        type = ContactsContract.RawContacts.CONTENT_TYPE
+    }
+    context.startActivity(intent)
 }

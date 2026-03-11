@@ -6,6 +6,6 @@ import javax.inject.Inject
 class SearchContacts @Inject constructor(
     private val repo: ContactsRepository
 ) {
-    suspend operator fun invoke(query: String, limit: Int = 50) =
+    suspend operator fun invoke(query: String, limit: Int = 300) =
         repo.search(query, limit)
 }
