@@ -27,11 +27,13 @@ class RecentsViewModel @Inject constructor(
     val effects = _effects.receiveAsFlow()
 
     private var pendingCallNumber: String? = null
-    private var waitingForContactsPermission = false
+    private var hasLoadedOnce = false
 
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
             RecentsUiEvent.ScreenOpened -> {
+                if (hasLoadedOnce && _state.value.items.isNotEmpty()) return
+
                 viewModelScope.launch {
                     _effects.send(
                         RecentsUiEffect.RequestPermission(Manifest.permission.READ_CALL_LOG)
@@ -54,25 +56,17 @@ class RecentsViewModel @Inject constructor(
                         if (event.granted) {
                             val number = pendingCallNumber
                             pendingCallNumber = null
-                            if (!number.isNullOrBlank()) placeCall(number)
+                            if (!number.isNullOrBlank()) {
+                                placeCall(number)
+                            }
                         } else {
                             pendingCallNumber = null
                             _state.update { it.copy(message = "CALL_PHONE denied") }
                         }
                     }
 
-                    waitingForContactsPermission -> {
-                        waitingForContactsPermission = false
-                        load()
-                    }
-
                     event.granted -> {
-                        waitingForContactsPermission = true
-                        viewModelScope.launch {
-                            _effects.send(
-                                RecentsUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
-                            )
-                        }
+                        load()
                     }
 
                     else -> {
@@ -88,13 +82,27 @@ class RecentsViewModel @Inject constructor(
     }
 
     private fun load(limit: Int = 50) {
+        if (_state.value.isLoading) return
+
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, message = null) }
+
             try {
                 val data = getRecentCalls(limit)
-                _state.update { it.copy(isLoading = false, items = data) }
+                hasLoadedOnce = true
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        items = data
+                    )
+                }
             } catch (_: Exception) {
-                _state.update { it.copy(isLoading = false, message = "Failed to load recents") }
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        message = "Failed to load recents"
+                    )
+                }
             }
         }
     }
