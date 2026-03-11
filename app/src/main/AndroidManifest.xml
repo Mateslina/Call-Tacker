@@ -47,7 +47,7 @@
 
         <!-- Incoming call UI -->
         <activity
-            android:name=".core.telecom.ui.IncomingCallActivity"
+            android:name=".features.telecom.ui.IncomingCallActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
@@ -55,7 +55,7 @@
 
         <!-- Ongoing call UI -->
         <activity
-            android:name=".core.telecom.ui.OngoingCallActivity"
+            android:name=".features.telecom.ui.OngoingCallActivity"
             android:exported="false"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
@@ -63,7 +63,7 @@
 
         <!-- Telecom integration -->
         <service
-            android:name=".core.telecom.service.CallTrackerInCallService"
+            android:name=".features.telecom.service.CallTrackerInCallService"
             android:permission="android.permission.BIND_INCALL_SERVICE"
             android:exported="true">
 
@@ -83,7 +83,7 @@
 
         <!-- Notification action handler -->
         <receiver
-            android:name=".core.telecom.receiver.CallActionReceiver"
+            android:name=".features.telecom.receiver.CallActionReceiver"
             android:exported="false"/>
 
     </application>

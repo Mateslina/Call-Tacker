@@ -1,7 +1,7 @@
 package cz.cvut.fit.calltracker.core.di
 
-import cz.cvut.fit.calltracker.core.telecom.controller.CallController
-import cz.cvut.fit.calltracker.core.telecom.notification.CallNotification
+import cz.cvut.fit.calltracker.features.telecom.controller.CallController
+import cz.cvut.fit.calltracker.features.telecom.notification.CallNotification
 import dagger.hilt.EntryPoint
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent

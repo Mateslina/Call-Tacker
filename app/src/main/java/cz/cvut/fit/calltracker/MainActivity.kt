@@ -9,7 +9,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.mutableStateOf
 import cz.cvut.fit.calltracker.core.navigation.AppNav
-import cz.cvut.fit.calltracker.core.platform.dialer.DefaultDialerManager
+import cz.cvut.fit.calltracker.core.platform.DefaultDialerManager
 import cz.cvut.fit.calltracker.core.ui.theme.CallTrackerTheme
 import dagger.hilt.android.AndroidEntryPoint
 

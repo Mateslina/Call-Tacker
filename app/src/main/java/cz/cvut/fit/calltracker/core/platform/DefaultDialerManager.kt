@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.core.platform.dialer
+package cz.cvut.fit.calltracker.core.platform
 
 import android.app.role.RoleManager
 import android.content.Context
