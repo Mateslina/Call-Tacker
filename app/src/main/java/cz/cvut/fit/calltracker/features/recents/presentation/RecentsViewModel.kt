@@ -3,6 +3,7 @@ package cz.cvut.fit.calltracker.features.recents.presentation
 import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.channels.Channel
@@ -15,7 +16,8 @@ import javax.inject.Inject
 
 @HiltViewModel
 class RecentsViewModel @Inject constructor(
-    private val getRecentCalls: GetRecentCalls
+    private val getRecentCalls: GetRecentCalls,
+    private val placeCall: PlaceCall
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RecentsUiState())
@@ -24,19 +26,58 @@ class RecentsViewModel @Inject constructor(
     private val _effects = Channel<RecentsUiEffect>(capacity = Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
+    private var pendingCallNumber: String? = null
+    private var waitingForContactsPermission = false
+
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
             RecentsUiEvent.ScreenOpened -> {
                 viewModelScope.launch {
-                    _effects.send(RecentsUiEffect.RequestPermission(Manifest.permission.READ_CALL_LOG))
+                    _effects.send(
+                        RecentsUiEffect.RequestPermission(Manifest.permission.READ_CALL_LOG)
+                    )
+                }
+            }
+
+            is RecentsUiEvent.CallClicked -> {
+                pendingCallNumber = event.number
+                viewModelScope.launch {
+                    _effects.send(
+                        RecentsUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
+                    )
                 }
             }
 
             is RecentsUiEvent.PermissionResult -> {
-                if (!event.granted) {
-                    _state.update { it.copy(message = "READ_CALL_LOG denied") }
-                } else {
-                    load()
+                when {
+                    pendingCallNumber != null -> {
+                        if (event.granted) {
+                            val number = pendingCallNumber
+                            pendingCallNumber = null
+                            if (!number.isNullOrBlank()) placeCall(number)
+                        } else {
+                            pendingCallNumber = null
+                            _state.update { it.copy(message = "CALL_PHONE denied") }
+                        }
+                    }
+
+                    waitingForContactsPermission -> {
+                        waitingForContactsPermission = false
+                        load()
+                    }
+
+                    event.granted -> {
+                        waitingForContactsPermission = true
+                        viewModelScope.launch {
+                            _effects.send(
+                                RecentsUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
+                            )
+                        }
+                    }
+
+                    else -> {
+                        _state.update { it.copy(message = "READ_CALL_LOG denied") }
+                    }
                 }
             }
 

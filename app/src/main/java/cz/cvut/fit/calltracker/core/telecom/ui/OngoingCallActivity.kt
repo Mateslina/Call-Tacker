@@ -63,7 +63,11 @@ class OngoingCallActivity : ComponentActivity() {
             var audioMenuExpanded by remember { mutableStateOf(false) }
 
             LaunchedEffect(state.status) {
-                if (state.status == CallStatus.Idle || state.status == CallStatus.Disconnected) {
+                if (
+                    state.status == CallStatus.Idle ||
+                    state.status == CallStatus.Disconnected ||
+                    state.status == CallStatus.Ringing
+                ) {
                     finish()
                 }
             }
@@ -86,7 +90,12 @@ class OngoingCallActivity : ComponentActivity() {
                         CallerHeader(
                             title = state.title,
                             subtitle = state.subtitle,
-                            statusLabel = state.statusLabel
+                            statusLabel = when (state.status) {
+                                CallStatus.Dialing -> "Calling"
+                                CallStatus.Connecting -> "Ringing"
+                                CallStatus.Active -> state.statusLabel
+                                else -> state.statusLabel
+                            }
                         )
 
                         Spacer(Modifier.height(18.dp))
@@ -94,6 +103,15 @@ class OngoingCallActivity : ComponentActivity() {
                         if (state.status == CallStatus.Active || state.isOnHold) {
                             CallDurationText(
                                 connectedAtElapsedRealtime = state.connectedAtElapsedRealtime
+                            )
+                        } else {
+                            Text(
+                                text = when (state.status) {
+                                    CallStatus.Dialing -> "Dialing…"
+                                    CallStatus.Connecting -> "Waiting for answer…"
+                                    else -> ""
+                                },
+                                style = MaterialTheme.typography.headlineSmall
                             )
                         }
 
@@ -240,7 +258,7 @@ class OngoingCallActivity : ComponentActivity() {
                         Spacer(Modifier.height(16.dp))
 
                         CallActionButton(
-                            text = "Hang up",
+                            text = if (state.status == CallStatus.Active) "Hang up" else "Cancel call",
                             onClick = {
                                 callController.disconnect()
                                 callNotification.cancelOngoing()

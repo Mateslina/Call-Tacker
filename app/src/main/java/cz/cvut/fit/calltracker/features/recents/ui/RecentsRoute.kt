@@ -55,6 +55,9 @@ fun RecentsRoute(
     RecentsScreen(
         contentPadding = contentPadding,
         state = state,
+        onCallClick = { number ->
+            viewModel.onEvent(RecentsUiEvent.CallClicked(number))
+        },
         onMessageShown = { viewModel.onEvent(RecentsUiEvent.MessageShown) }
     )
 }

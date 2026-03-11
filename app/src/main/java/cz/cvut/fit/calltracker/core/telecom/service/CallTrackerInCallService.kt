@@ -1,11 +1,11 @@
 package cz.cvut.fit.calltracker.core.telecom.service
 
 import android.content.Intent
-import android.os.Build
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.CallEndpoint
 import android.telecom.InCallService
+import cz.cvut.fit.calltracker.core.telecom.audio.AudioRouteType
 import cz.cvut.fit.calltracker.core.telecom.audio.CallAudioController
 import cz.cvut.fit.calltracker.core.telecom.audio.TelecomServiceBridge
 import cz.cvut.fit.calltracker.core.telecom.controller.CallController
@@ -45,10 +45,24 @@ class CallTrackerInCallService : InCallService() {
 
         refreshAudioRoutes()
 
-        if (call.state == Call.STATE_RINGING) {
-            callNotification.showIncoming()
-        } else {
-            callNotification.showOngoing()
+        when (call.state) {
+            Call.STATE_RINGING -> {
+                callNotification.showIncoming()
+            }
+
+            Call.STATE_DIALING,
+            Call.STATE_CONNECTING,
+            Call.STATE_ACTIVE,
+            Call.STATE_HOLDING -> {
+                callNotification.cancelIncoming()
+                callNotification.showOngoing()
+                refreshAudioRoutes()
+                launchOngoingScreenIfNeeded(call.state)
+            }
+
+            else -> {
+                callNotification.showOngoing()
+            }
         }
     }
 
@@ -81,8 +95,7 @@ class CallTrackerInCallService : InCallService() {
         super.onMuteStateChanged(isMuted)
         callSessionManager.updateAudioState(
             isMuted = isMuted,
-            isSpeakerOn = callAudioController.getCurrentRoute()?.type ==
-                    cz.cvut.fit.calltracker.core.telecom.audio.AudioRouteType.SPEAKER
+            isSpeakerOn = callAudioController.getCurrentRoute()?.type == AudioRouteType.SPEAKER
         )
     }
 
@@ -107,6 +120,32 @@ class CallTrackerInCallService : InCallService() {
         )
     }
 
+    private fun launchOngoingScreenIfNeeded(state: Int) {
+        if (state != Call.STATE_DIALING &&
+            state != Call.STATE_CONNECTING &&
+            state != Call.STATE_ACTIVE &&
+            state != Call.STATE_HOLDING
+        ) {
+            return
+        }
+
+        if (hasLaunchedOngoingScreen) return
+        hasLaunchedOngoingScreen = true
+
+        val intent = Intent(
+            this@CallTrackerInCallService,
+            OngoingCallActivity::class.java
+        ).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+
+        startActivity(intent)
+    }
+
     private val callCallback = object : Call.Callback() {
 
         override fun onStateChanged(call: Call, state: Int) {
@@ -116,38 +155,30 @@ class CallTrackerInCallService : InCallService() {
 
             when (state) {
                 Call.STATE_RINGING -> {
+                    hasLaunchedOngoingScreen = false
                     callNotification.showIncoming()
+                }
+
+                Call.STATE_DIALING,
+                Call.STATE_CONNECTING -> {
+                    callNotification.cancelIncoming()
+                    callNotification.showOngoing()
+                    refreshAudioRoutes()
+                    launchOngoingScreenIfNeeded(state)
                 }
 
                 Call.STATE_ACTIVE -> {
                     callNotification.cancelIncoming()
                     callNotification.showOngoing()
                     refreshAudioRoutes()
-
-                    if (!hasLaunchedOngoingScreen) {
-                        hasLaunchedOngoingScreen = true
-
-                        val intent = Intent(
-                            this@CallTrackerInCallService,
-                            OngoingCallActivity::class.java
-                        ).apply {
-                            addFlags(
-                                Intent.FLAG_ACTIVITY_NEW_TASK or
-                                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                        Intent.FLAG_ACTIVITY_CLEAR_TOP
-                            )
-                        }
-
-                        startActivity(intent)
-                    }
+                    launchOngoingScreenIfNeeded(state)
                 }
 
-                Call.STATE_DIALING,
-                Call.STATE_CONNECTING,
                 Call.STATE_HOLDING -> {
                     callNotification.cancelIncoming()
                     callNotification.showOngoing()
                     refreshAudioRoutes()
+                    launchOngoingScreenIfNeeded(state)
                 }
 
                 Call.STATE_DISCONNECTED -> {
