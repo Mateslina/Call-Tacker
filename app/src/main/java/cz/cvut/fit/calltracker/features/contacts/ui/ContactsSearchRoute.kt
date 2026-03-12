@@ -8,12 +8,16 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsUiEffect
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsUiEvent
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsViewModel
@@ -27,6 +31,7 @@ fun ContactsSearchRoute(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
 
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
@@ -36,6 +41,26 @@ fun ContactsSearchRoute(
 
     LaunchedEffect(Unit) {
         viewModel.onEvent(SearchContactsUiEvent.ScreenOpened)
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        var skipFirstResume = true
+
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (skipFirstResume) {
+                    skipFirstResume = false
+                } else {
+                    viewModel.onEvent(SearchContactsUiEvent.RefreshRequested)
+                }
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -66,11 +91,4 @@ fun ContactsSearchRoute(
         onAddContactClick = { openInsertContact(context) },
         onMessageShown = { viewModel.onEvent(SearchContactsUiEvent.MessageShown) }
     )
-}
-
-private fun openInsertContact(context: Context) {
-    val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
-        type = ContactsContract.RawContacts.CONTENT_TYPE
-    }
-    context.startActivity(intent)
 }

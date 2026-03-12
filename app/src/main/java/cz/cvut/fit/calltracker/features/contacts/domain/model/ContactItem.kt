@@ -4,5 +4,6 @@ data class ContactItem(
     val id: String,
     val lookupKey: String,
     val displayName: String,
-    val phoneNumber: String
+    val phoneNumber: String,
+    val isFavorite: Boolean = false
 )

@@ -1,5 +1,8 @@
 package cz.cvut.fit.calltracker.core.navigation
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -7,6 +10,7 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -17,17 +21,22 @@ import androidx.navigation.navArgument
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactDetailRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactsRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactsSearchRoute
+import cz.cvut.fit.calltracker.features.contacts.ui.openInsertContact
 import cz.cvut.fit.calltracker.features.dialpad.ui.DialPadRoute
 import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
 
 @Composable
 fun AppNav() {
     val navController = rememberNavController()
+    val context = LocalContext.current
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 
     val showBottomBar = currentRoute != Route.ContactsSearch.route &&
             currentRoute != Route.ContactDetail.route
+
+    val showAddContactFab = currentRoute == Route.Contacts.route ||
+            currentRoute == Route.ContactsSearch.route
 
     Scaffold(
         bottomBar = {
@@ -55,6 +64,18 @@ fun AppNav() {
                             label = { Text(item.label) }
                         )
                     }
+                }
+            }
+        },
+        floatingActionButton = {
+            if (showAddContactFab) {
+                FloatingActionButton(
+                    onClick = { openInsertContact(context) }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add contact"
+                    )
                 }
             }
         }
@@ -101,9 +122,8 @@ fun AppNav() {
                     }
                 )
             ) { backStackEntry ->
-                val lookupKey = backStackEntry.arguments
-                    ?.getString(Route.ContactDetail.ARG_LOOKUP_KEY)
-                    .orEmpty()
+                val lookupKey =
+                    backStackEntry.arguments?.getString(Route.ContactDetail.ARG_LOOKUP_KEY).orEmpty()
 
                 ContactDetailRoute(
                     contentPadding = innerPadding,

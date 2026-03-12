@@ -56,6 +56,7 @@ fun RecentsRoute(
         contentPadding = contentPadding,
         state = state,
         onCallClick = { viewModel.onEvent(RecentsUiEvent.CallClicked(it)) },
+        onFilterSelected = { viewModel.onEvent(RecentsUiEvent.FilterSelected(it)) },
         onMessageShown = { viewModel.onEvent(RecentsUiEvent.MessageShown) }
     )
 }

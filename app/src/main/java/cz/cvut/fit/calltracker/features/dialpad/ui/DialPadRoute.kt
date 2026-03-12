@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.features.dialpad.ui
 
+import android.Manifest
 import android.content.pm.PackageManager
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -8,6 +9,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -23,10 +27,24 @@ fun DialPadRoute(
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
 
+    var requestedPermission by remember { mutableStateOf<String?>(null) }
+
     val permissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
-        viewModel.onEvent(DialPadUiEvent.PermissionResult(granted))
+        when (requestedPermission) {
+            Manifest.permission.READ_CONTACTS ->
+                viewModel.onEvent(DialPadUiEvent.ContactsPermissionResult(granted))
+
+            Manifest.permission.CALL_PHONE ->
+                viewModel.onEvent(DialPadUiEvent.CallPermissionResult(granted))
+        }
+
+        requestedPermission = null
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.onEvent(DialPadUiEvent.ScreenOpened)
     }
 
     LaunchedEffect(Unit) {
@@ -39,8 +57,15 @@ fun DialPadRoute(
                     ) == PackageManager.PERMISSION_GRANTED
 
                     if (granted) {
-                        viewModel.onEvent(DialPadUiEvent.PermissionResult(true))
+                        when (effect.permission) {
+                            Manifest.permission.READ_CONTACTS ->
+                                viewModel.onEvent(DialPadUiEvent.ContactsPermissionResult(true))
+
+                            Manifest.permission.CALL_PHONE ->
+                                viewModel.onEvent(DialPadUiEvent.CallPermissionResult(true))
+                        }
                     } else {
+                        requestedPermission = effect.permission
                         permissionLauncher.launch(effect.permission)
                     }
                 }
@@ -51,9 +76,12 @@ fun DialPadRoute(
     DialPadScreen(
         contentPadding = contentPadding,
         number = state.enteredNumber,
+        suggestions = state.suggestions,
         onDigit = { viewModel.onEvent(DialPadUiEvent.DigitPressed(it)) },
         onBackspace = { viewModel.onEvent(DialPadUiEvent.BackspacePressed) },
         onClear = { viewModel.onEvent(DialPadUiEvent.ClearPressed) },
-        onCallClicked = { viewModel.onEvent(DialPadUiEvent.CallClicked) }
+        onCallClicked = { viewModel.onEvent(DialPadUiEvent.CallClicked) },
+        onSuggestionClick = { viewModel.onEvent(DialPadUiEvent.ContactSuggestionClicked(it)) },
+        onSuggestionCallClick = { viewModel.onEvent(DialPadUiEvent.SuggestionCallClicked(it)) }
     )
 }

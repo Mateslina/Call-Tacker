@@ -3,19 +3,23 @@ package cz.cvut.fit.calltracker.features.dialpad.presentation
 import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
+import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContacts
 import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.text.Normalizer
+import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class DialPadViewModel @Inject constructor(
-    private val placeCall: PlaceCall
+    private val placeCall: PlaceCall,
+    private val getContacts: GetContacts
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DialPadUiState())
@@ -24,19 +28,47 @@ class DialPadViewModel @Inject constructor(
     private val _effects = Channel<DialPadUiEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
 
+    private var allContacts: List<ContactItem> = emptyList()
+    private var pendingCallNumber: String? = null
+
     fun onEvent(event: DialPadUiEvent) {
         when (event) {
+            DialPadUiEvent.ScreenOpened -> {
+                viewModelScope.launch {
+                    _effects.send(
+                        DialPadUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
+                    )
+                }
+            }
 
-            is DialPadUiEvent.DigitPressed ->
-                _state.update { it.copy(enteredNumber = it.enteredNumber + event.digit) }
+            is DialPadUiEvent.DigitPressed -> {
+                _state.update {
+                    it.copy(enteredNumber = it.enteredNumber + event.digit)
+                }
+                refreshSuggestions()
+            }
 
-            DialPadUiEvent.BackspacePressed ->
-                _state.update { it.copy(enteredNumber = it.enteredNumber.dropLast(1)) }
+            DialPadUiEvent.BackspacePressed -> {
+                _state.update {
+                    it.copy(enteredNumber = it.enteredNumber.dropLast(1))
+                }
+                refreshSuggestions()
+            }
 
-            DialPadUiEvent.ClearPressed ->
-                _state.update { it.copy(enteredNumber = "") }
+            DialPadUiEvent.ClearPressed -> {
+                _state.update {
+                    it.copy(
+                        enteredNumber = "",
+                        suggestions = emptyList()
+                    )
+                }
+            }
 
             DialPadUiEvent.CallClicked -> {
+                val number = _state.value.enteredNumber.trim()
+                if (number.isBlank()) return
+
+                pendingCallNumber = number
                 viewModelScope.launch {
                     _effects.send(
                         DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
@@ -44,11 +76,167 @@ class DialPadViewModel @Inject constructor(
                 }
             }
 
-            is DialPadUiEvent.PermissionResult -> {
-                if (event.granted) {
-                    placeCall(_state.value.enteredNumber)
+            is DialPadUiEvent.ContactSuggestionClicked -> {
+                _state.update {
+                    it.copy(
+                        enteredNumber = event.contact.phoneNumber,
+                        suggestions = emptyList()
+                    )
                 }
+            }
+
+            is DialPadUiEvent.SuggestionCallClicked -> {
+                pendingCallNumber = event.contact.phoneNumber
+                _state.update {
+                    it.copy(enteredNumber = event.contact.phoneNumber)
+                }
+
+                viewModelScope.launch {
+                    _effects.send(
+                        DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
+                    )
+                }
+            }
+
+            is DialPadUiEvent.ContactsPermissionResult -> {
+                _state.update { it.copy(hasContactsPermission = event.granted) }
+
+                if (event.granted) {
+                    loadContacts()
+                } else {
+                    _state.update { it.copy(suggestions = emptyList()) }
+                }
+            }
+
+            is DialPadUiEvent.CallPermissionResult -> {
+                if (!event.granted) return
+
+                val number = pendingCallNumber ?: _state.value.enteredNumber
+                if (number.isNotBlank()) {
+                    placeCall(number)
+                }
+                pendingCallNumber = null
             }
         }
     }
+
+    private fun loadContacts() {
+        viewModelScope.launch {
+            try {
+                allContacts = getContacts(limit = 1000)
+                refreshSuggestions()
+            } catch (_: Exception) {
+                allContacts = emptyList()
+                _state.update { it.copy(suggestions = emptyList()) }
+            }
+        }
+    }
+
+    private fun refreshSuggestions() {
+        val currentInput = _state.value.enteredNumber
+        val normalizedNumberQuery = normalizePhone(currentInput)
+        val t9Query = currentInput.filter { it in '2'..'9' }
+
+        if (!_state.value.hasContactsPermission) {
+            _state.update { it.copy(suggestions = emptyList()) }
+            return
+        }
+
+        if (currentInput.isBlank()) {
+            _state.update { it.copy(suggestions = emptyList()) }
+            return
+        }
+
+        val suggestions = allContacts
+            .asSequence()
+            .mapNotNull { contact ->
+                val score = scoreContact(
+                    contact = contact,
+                    numberQuery = normalizedNumberQuery,
+                    t9Query = t9Query
+                ) ?: return@mapNotNull null
+
+                ScoredContact(contact, score)
+            }
+            .sortedWith(
+                compareBy<ScoredContact> { it.score }
+                    .thenBy { it.contact.displayName.lowercase() }
+                    .thenBy { normalizePhone(it.contact.phoneNumber) }
+            )
+            .map { it.contact }
+            .distinctBy { "${it.lookupKey}|${it.phoneNumber}" }
+            .take(6)
+            .toList()
+
+        _state.update { it.copy(suggestions = suggestions) }
+    }
+
+    private fun scoreContact(
+        contact: ContactItem,
+        numberQuery: String,
+        t9Query: String
+    ): Int? {
+        val normalizedPhone = normalizePhone(contact.phoneNumber)
+        val normalizedName = normalizeName(contact.displayName)
+        val fullNameDigits = toT9Digits(normalizedName)
+
+        if (numberQuery.isNotBlank()) {
+            if (normalizedPhone.startsWith(numberQuery)) return 0
+            if (normalizedPhone.contains(numberQuery)) return 1
+        }
+
+        if (t9Query.isBlank()) return null
+
+        if (fullNameDigits.startsWith(t9Query)) return 2
+
+        val words = normalizedName
+            .split(" ")
+            .filter { it.isNotBlank() }
+
+        val wordDigits = words.map { toT9Digits(it) }
+
+        if (wordDigits.any { it.startsWith(t9Query) }) return 3
+        if (fullNameDigits.contains(t9Query)) return 4
+        if (wordDigits.any { it.contains(t9Query) }) return 5
+
+        return null
+    }
+
+    private fun normalizeName(value: String): String {
+        val normalized = Normalizer.normalize(value, Normalizer.Form.NFD)
+        return normalized
+            .replace("\\p{M}+".toRegex(), "")
+            .lowercase()
+            .replace("[^a-z ]".toRegex(), " ")
+            .replace("\\s+".toRegex(), " ")
+            .trim()
+    }
+
+    private fun normalizePhone(value: String): String {
+        return value.filter { it.isDigit() }
+    }
+
+    private fun toT9Digits(value: String): String {
+        val builder = StringBuilder()
+
+        value.forEach { char ->
+            when (char) {
+                in 'a'..'c' -> builder.append('2')
+                in 'd'..'f' -> builder.append('3')
+                in 'g'..'i' -> builder.append('4')
+                in 'j'..'l' -> builder.append('5')
+                in 'm'..'o' -> builder.append('6')
+                in 'p'..'s' -> builder.append('7')
+                in 't'..'v' -> builder.append('8')
+                in 'w'..'z' -> builder.append('9')
+            }
+        }
+
+        return builder.toString()
+    }
+
+    private data class ScoredContact(
+        val contact: ContactItem,
+        val score: Int
+    )
 }

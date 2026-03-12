@@ -5,12 +5,14 @@ import android.provider.CallLog
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 class AndroidCallLogDataSource @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
-    fun loadLastCalls(limit: Int): List<CallLogEntry> {
+    suspend fun loadLastCalls(limit: Int): List<CallLogEntry> = withContext(Dispatchers.IO) {
         val resolver = context.contentResolver
 
         val projection = arrayOf(
@@ -27,7 +29,7 @@ class AndroidCallLogDataSource @Inject constructor(
             null,
             null,
             "${CallLog.Calls.DATE} DESC LIMIT $limit"
-        ) ?: return emptyList()
+        ) ?: return@withContext emptyList()
 
         cursor.use { c ->
             val numberIdx = c.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
@@ -53,7 +55,7 @@ class AndroidCallLogDataSource @Inject constructor(
                 )
             }
 
-            return result
+            result
         }
     }
 }

@@ -3,10 +3,10 @@ package cz.cvut.fit.calltracker.features.recents.data
 import cz.cvut.fit.calltracker.features.recents.data.source.AndroidCallLogDataSource
 import cz.cvut.fit.calltracker.features.recents.domain.CallLogRepository
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
-import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Singleton
 class CallLogRepositoryImpl @Inject constructor(

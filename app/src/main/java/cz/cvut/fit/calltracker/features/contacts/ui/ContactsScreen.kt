@@ -20,24 +20,24 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextFieldDefaults
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
@@ -55,7 +55,7 @@ fun ContactsScreen(
     state: ContactsUiState,
     onSearchClick: () -> Unit,
     onContactClick: (String) -> Unit,
-    onAddContactClick: () -> Unit,
+    onFavoriteClick: (String) -> Unit,
     onMessageShown: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -66,26 +66,15 @@ fun ContactsScreen(
         onMessageShown()
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        floatingActionButton = {
-            if (state.hasReadContactsPermission) {
-                FloatingActionButton(onClick = onAddContactClick) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add contact"
-                    )
-                }
-            }
-        }
-    ) { innerPadding ->
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .padding(contentPadding)
+            .windowInsetsPadding(WindowInsets.navigationBars)
+            .padding(horizontal = 16.dp, vertical = 12.dp)
+    ) {
         Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .padding(contentPadding)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 12.dp)
+            modifier = Modifier.fillMaxSize()
         ) {
             Text(
                 text = "Contacts",
@@ -122,11 +111,17 @@ fun ContactsScreen(
                 else -> {
                     ContactsGroupedList(
                         contacts = state.items,
-                        onContactClick = onContactClick
+                        onContactClick = onContactClick,
+                        onFavoriteClick = onFavoriteClick
                     )
                 }
             }
         }
+
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
     }
 }
 
@@ -241,39 +236,48 @@ private fun EmptyState() {
 @Composable
 private fun ContactsGroupedList(
     contacts: List<ContactItem>,
-    onContactClick: (String) -> Unit
+    onContactClick: (String) -> Unit,
+    onFavoriteClick: (String) -> Unit
 ) {
-    val grouped = contacts.groupBy {
+    val favoriteContacts = contacts.filter { it.isFavorite }
+    val alphabeticalGroups = contacts.groupBy {
         it.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "#"
     }.toSortedMap()
 
     LazyColumn(
         modifier = Modifier.fillMaxSize()
     ) {
-        grouped.forEach { (header, sectionContacts) ->
-            stickyHeader {
-                Surface(
-                    tonalElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(
-                        text = header,
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .background(MaterialTheme.colorScheme.surface)
-                            .padding(vertical = 8.dp, horizontal = 4.dp)
-                    )
-                }
+        if (favoriteContacts.isNotEmpty()) {
+            stickyHeader(key = "favorites_header") {
+                SectionHeader(title = "Favorites")
+            }
+
+            items(
+                items = favoriteContacts,
+                key = { "favorite_${it.lookupKey}_${it.phoneNumber}" }
+            ) { contact ->
+                ContactRow(
+                    contact = contact,
+                    onClick = { onContactClick(contact.lookupKey) },
+                    onFavoriteClick = { onFavoriteClick(contact.lookupKey) }
+                )
+                HorizontalDivider()
+            }
+        }
+
+        alphabeticalGroups.forEach { (header, sectionContacts) ->
+            stickyHeader(key = "header_$header") {
+                SectionHeader(title = header)
             }
 
             items(
                 items = sectionContacts,
-                key = { "${it.lookupKey}-${it.phoneNumber}" }
+                key = { "all_${it.lookupKey}_${it.phoneNumber}" }
             ) { contact ->
                 ContactRow(
                     contact = contact,
-                    onClick = { onContactClick(contact.lookupKey) }
+                    onClick = { onContactClick(contact.lookupKey) },
+                    onFavoriteClick = { onFavoriteClick(contact.lookupKey) }
                 )
                 HorizontalDivider()
             }
@@ -282,9 +286,29 @@ private fun ContactsGroupedList(
 }
 
 @Composable
+private fun SectionHeader(
+    title: String
+) {
+    Surface(
+        tonalElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier
+                .background(MaterialTheme.colorScheme.surface)
+                .padding(vertical = 8.dp, horizontal = 4.dp)
+        )
+    }
+}
+
+@Composable
 private fun ContactRow(
     contact: ContactItem,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    onFavoriteClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
@@ -313,6 +337,26 @@ private fun ContactRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
+            )
+        }
+
+        IconButton(onClick = onFavoriteClick) {
+            Icon(
+                imageVector = if (contact.isFavorite) {
+                    Icons.Filled.Star
+                } else {
+                    Icons.Outlined.StarOutline
+                },
+                contentDescription = if (contact.isFavorite) {
+                    "Remove favorite"
+                } else {
+                    "Add favorite"
+                },
+                tint = if (contact.isFavorite) {
+                    MaterialTheme.colorScheme.primary
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                }
             )
         }
     }

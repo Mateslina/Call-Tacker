@@ -3,7 +3,9 @@ package cz.cvut.fit.calltracker.features.contacts.presentation
 import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.features.contacts.domain.usecase.DeleteContactByLookupKey
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContactByLookupKey
+import cz.cvut.fit.calltracker.features.contacts.domain.usecase.InvalidateContactsCache
 import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -17,6 +19,8 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class ContactDetailViewModel @Inject constructor(
     private val getContactByLookupKey: GetContactByLookupKey,
+    private val deleteContactByLookupKey: DeleteContactByLookupKey,
+    private val invalidateContactsCache: InvalidateContactsCache,
     private val placeCall: PlaceCall
 ) : ViewModel() {
 
@@ -74,6 +78,22 @@ class ContactDetailViewModel @Inject constructor(
                 }
             }
 
+            ContactDetailUiEvent.DeleteClicked -> {
+                viewModelScope.launch {
+                    _effects.send(
+                        ContactDetailUiEffect.RequestPermission(Manifest.permission.WRITE_CONTACTS)
+                    )
+                }
+            }
+
+            is ContactDetailUiEvent.WriteContactsPermissionResult -> {
+                if (!event.granted) {
+                    _state.update { it.copy(message = "Write contacts permission denied") }
+                } else {
+                    deleteCurrentContact()
+                }
+            }
+
             ContactDetailUiEvent.RefreshRequested -> {
                 if (_state.value.hasReadContactsPermission) {
                     load()
@@ -89,6 +109,7 @@ class ContactDetailViewModel @Inject constructor(
     private fun load() {
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, message = null) }
+
             try {
                 val contact = getContactByLookupKey(currentLookupKey)
                 _state.update {
@@ -103,6 +124,47 @@ class ContactDetailViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         message = "Failed to load contact"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun deleteCurrentContact() {
+        viewModelScope.launch {
+            val lookupKey = currentLookupKey
+            if (lookupKey.isBlank()) {
+                _state.update { it.copy(message = "Contact not found") }
+                return@launch
+            }
+
+            _state.update { it.copy(isLoading = true, message = null) }
+
+            try {
+                val deleted = deleteContactByLookupKey(lookupKey)
+
+                if (deleted) {
+                    invalidateContactsCache()
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            contact = null
+                        )
+                    }
+                    _effects.send(ContactDetailUiEffect.NavigateBackAfterDelete)
+                } else {
+                    _state.update {
+                        it.copy(
+                            isLoading = false,
+                            message = "Failed to delete contact"
+                        )
+                    }
+                }
+            } catch (_: Exception) {
+                _state.update {
+                    it.copy(
+                        isLoading = false,
+                        message = "Failed to delete contact"
                     )
                 }
             }

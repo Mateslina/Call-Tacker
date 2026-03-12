@@ -2,7 +2,6 @@ package cz.cvut.fit.calltracker.features.contacts.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -44,11 +43,15 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsUiState
+import kotlinx.coroutines.android.awaitFrame
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -62,11 +65,19 @@ fun ContactsSearchScreen(
     onMessageShown: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    val focusRequester = remember { FocusRequester() }
+    val keyboardController = LocalSoftwareKeyboardController.current
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(msg)
         onMessageShown()
+    }
+
+    LaunchedEffect(Unit) {
+        awaitFrame()
+        focusRequester.requestFocus()
+        keyboardController?.show()
     }
 
     Scaffold(
@@ -106,7 +117,9 @@ fun ContactsSearchScreen(
             OutlinedTextField(
                 value = state.query,
                 onValueChange = onQueryChanged,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .focusRequester(focusRequester),
                 singleLine = true,
                 leadingIcon = {
                     Icon(
@@ -127,7 +140,7 @@ fun ContactsSearchScreen(
                     )
                 }
 
-                state.isLoading && state.items.isEmpty() -> {
+                state.isLoading -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
@@ -136,14 +149,17 @@ fun ContactsSearchScreen(
                     }
                 }
 
+                state.query.isBlank() -> {
+                    EmptySearchState(
+                        title = "Start typing to search",
+                        subtitle = "Search results will appear after you enter a name or number."
+                    )
+                }
+
                 state.items.isEmpty() -> {
                     EmptySearchState(
-                        title = if (state.query.isBlank()) "No contacts found" else "No results",
-                        subtitle = if (state.query.isBlank()) {
-                            "Your device did not return any contacts."
-                        } else {
-                            "Try another name or number."
-                        }
+                        title = "No results",
+                        subtitle = "Try another name or number."
                     )
                 }
 
@@ -225,7 +241,7 @@ private fun SearchGroupedList(
                 items = sectionContacts,
                 key = { "${it.lookupKey}-${it.phoneNumber}" }
             ) { contact ->
-                SearchContactRow(
+                ContactRow(
                     contact = contact,
                     onClick = { onContactClick(contact.lookupKey) }
                 )
@@ -236,18 +252,30 @@ private fun SearchGroupedList(
 }
 
 @Composable
-private fun SearchContactRow(
+private fun ContactRow(
     contact: ContactItem,
     onClick: () -> Unit
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        SearchContactAvatar(name = contact.displayName)
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.primaryContainer,
+            modifier = Modifier.size(48.dp)
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Text(
+                    text = contact.displayName.firstOrNull()?.uppercaseChar()?.toString() ?: "?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+            }
+        }
 
         Spacer(modifier = Modifier.size(12.dp))
 
@@ -269,24 +297,12 @@ private fun SearchContactRow(
                 overflow = TextOverflow.Ellipsis
             )
         }
-    }
-}
 
-@Composable
-private fun SearchContactAvatar(name: String) {
-    val letter = name.firstOrNull()?.uppercaseChar()?.toString() ?: "?"
-
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.primaryContainer,
-        modifier = Modifier.size(48.dp)
-    ) {
-        Box(contentAlignment = Alignment.Center) {
-            Text(
-                text = letter,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onPrimaryContainer
+        IconButton(onClick = onClick) {
+            Icon(
+                imageVector = Icons.Default.ArrowBack,
+                contentDescription = "Open contact",
+                modifier = Modifier.size(0.dp)
             )
         }
     }

@@ -6,13 +6,13 @@ import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
 import dagger.hilt.android.lifecycle.HiltViewModel
+import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
-import javax.inject.Inject
 
 @HiltViewModel
 class RecentsViewModel @Inject constructor(
@@ -48,6 +48,10 @@ class RecentsViewModel @Inject constructor(
                         RecentsUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
                     )
                 }
+            }
+
+            is RecentsUiEvent.FilterSelected -> {
+                _state.update { it.copy(selectedFilter = event.filter) }
             }
 
             is RecentsUiEvent.PermissionResult -> {

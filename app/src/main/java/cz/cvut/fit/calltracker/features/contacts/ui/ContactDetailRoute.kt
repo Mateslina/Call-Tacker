@@ -42,6 +42,12 @@ fun ContactDetailRoute(
         viewModel.onEvent(ContactDetailUiEvent.CallPermissionResult(granted))
     }
 
+    val writeContactsPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { granted ->
+        viewModel.onEvent(ContactDetailUiEvent.WriteContactsPermissionResult(granted))
+    }
+
     val editContactLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
@@ -68,6 +74,9 @@ fun ContactDetailRoute(
 
                             android.Manifest.permission.CALL_PHONE ->
                                 viewModel.onEvent(ContactDetailUiEvent.CallPermissionResult(true))
+
+                            android.Manifest.permission.WRITE_CONTACTS ->
+                                viewModel.onEvent(ContactDetailUiEvent.WriteContactsPermissionResult(true))
                         }
                     } else {
                         when (effect.permission) {
@@ -76,8 +85,15 @@ fun ContactDetailRoute(
 
                             android.Manifest.permission.CALL_PHONE ->
                                 callPermissionLauncher.launch(android.Manifest.permission.CALL_PHONE)
+
+                            android.Manifest.permission.WRITE_CONTACTS ->
+                                writeContactsPermissionLauncher.launch(android.Manifest.permission.WRITE_CONTACTS)
                         }
                     }
+                }
+
+                ContactDetailUiEffect.NavigateBackAfterDelete -> {
+                    onBack()
                 }
             }
         }
@@ -92,6 +108,9 @@ fun ContactDetailRoute(
             state.contact?.let { contact ->
                 buildEditContactIntent(context, contact)?.let(editContactLauncher::launch)
             }
+        },
+        onDeleteClick = {
+            viewModel.onEvent(ContactDetailUiEvent.DeleteClicked)
         },
         onMessageShown = { viewModel.onEvent(ContactDetailUiEvent.MessageShown) }
     )

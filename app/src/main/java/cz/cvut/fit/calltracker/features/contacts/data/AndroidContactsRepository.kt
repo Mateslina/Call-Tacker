@@ -8,6 +8,11 @@ import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.text.Normalizer
 import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.withContext
 
 class AndroidContactsRepository @Inject constructor(
     @ApplicationContext private val context: Context
@@ -25,9 +30,12 @@ class AndroidContactsRepository @Inject constructor(
     private var cachedContacts: List<CachedContact> = emptyList()
     private var cacheLoaded = false
 
+    private val contactChangesFlow = MutableStateFlow(0L)
+
+    override fun observeContactChanges(): Flow<Long> = contactChangesFlow.asStateFlow()
+
     override suspend fun getAll(limit: Int): List<ContactItem> {
         ensureLoaded()
-
         return cachedContacts
             .take(limit)
             .map { it.toContactItem() }
@@ -36,12 +44,12 @@ class AndroidContactsRepository @Inject constructor(
     override suspend fun search(query: String, limit: Int): List<ContactItem> {
         ensureLoaded()
 
-        if (query.isBlank()) {
-            return cachedContacts.take(limit).map { it.toContactItem() }
-        }
-
         val normalizedQuery = normalizeForSearch(query)
         val digitsQuery = normalizePhone(query)
+
+        if (normalizedQuery.isBlank() && digitsQuery.isBlank()) {
+            return emptyList()
+        }
 
         return cachedContacts
             .asSequence()
@@ -63,21 +71,44 @@ class AndroidContactsRepository @Inject constructor(
 
     override suspend fun getByLookupKey(lookupKey: String): ContactItem? {
         ensureLoaded()
-
         return cachedContacts
             .firstOrNull { it.lookupKey == lookupKey }
             ?.toContactItem()
     }
 
-    suspend fun invalidateCache() {
-        cacheLoaded = false
+    override suspend fun invalidateCache() {
         cachedContacts = emptyList()
+        cacheLoaded = false
+    }
+
+    override suspend fun deleteByLookupKey(lookupKey: String): Boolean = withContext(Dispatchers.IO) {
+        if (lookupKey.isBlank()) return@withContext false
+
+        val lookupUri = Uri.withAppendedPath(
+            ContactsContract.Contacts.CONTENT_LOOKUP_URI,
+            Uri.encode(lookupKey)
+        )
+
+        val resolvedUri = ContactsContract.Contacts.lookupContact(
+            context.contentResolver,
+            lookupUri
+        ) ?: lookupUri
+
+        val rowsDeleted = context.contentResolver.delete(resolvedUri, null, null)
+
+        if (rowsDeleted > 0) {
+            cachedContacts = emptyList()
+            cacheLoaded = false
+            contactChangesFlow.value = contactChangesFlow.value + 1
+            true
+        } else {
+            false
+        }
     }
 
     private suspend fun ensureLoaded() {
         if (cacheLoaded) return
-
-        cachedContacts = loadContacts()
+        cachedContacts = withContext(Dispatchers.IO) { loadContacts() }
         cacheLoaded = true
     }
 
@@ -103,54 +134,55 @@ class AndroidContactsRepository @Inject constructor(
         ) ?: return emptyList()
 
         cursor.use { c ->
-
             val idIdx =
-                c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
+                c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.CONTACT_ID)
             val lookupIdx =
-                c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
+                c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.LOOKUP_KEY)
             val nameIdx =
-                c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
-            val numIdx =
-                c.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER)
+                c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME)
+            val numberIdx =
+                c.getColumnIndexOrThrow(ContactsContract.CommonDataKinds.Phone.NUMBER)
 
-            val unique = linkedMapOf<String, CachedContact>()
+            val result = ArrayList<CachedContact>()
+            val seen = HashSet<String>()
 
             while (c.moveToNext()) {
-
                 val id = c.getString(idIdx).orEmpty()
                 val lookupKey = c.getString(lookupIdx).orEmpty()
-                val name = c.getString(nameIdx).orEmpty().ifBlank { "Unknown" }
-                val number = c.getString(numIdx).orEmpty()
+                val displayName = c.getString(nameIdx).orEmpty().trim()
+                val phoneNumber = c.getString(numberIdx).orEmpty().trim()
 
-                if (id.isBlank() || lookupKey.isBlank() || number.isBlank()) continue
+                if (lookupKey.isBlank() || displayName.isBlank() || phoneNumber.isBlank()) {
+                    continue
+                }
 
-                val key = "$lookupKey|$number"
-                if (unique.containsKey(key)) continue
+                val uniqueKey = "$lookupKey|$phoneNumber"
+                if (!seen.add(uniqueKey)) continue
 
-                val normalizedName = normalizeForSearch(name)
-                val normalizedNumber = normalizePhone(number)
-
-                unique[key] = CachedContact(
-                    id = id,
-                    lookupKey = lookupKey,
-                    displayName = name,
-                    phoneNumber = number,
-                    normalizedName = normalizedName,
-                    normalizedNumber = normalizedNumber
+                result.add(
+                    CachedContact(
+                        id = id,
+                        lookupKey = lookupKey,
+                        displayName = displayName,
+                        phoneNumber = phoneNumber,
+                        normalizedName = normalizeForSearch(displayName),
+                        normalizedNumber = normalizePhone(phoneNumber)
+                    )
                 )
             }
 
-            return unique.values.sortedBy { it.normalizedName }
+            return result
         }
     }
 
-    private fun CachedContact.toContactItem() =
-        ContactItem(
+    private fun CachedContact.toContactItem(): ContactItem {
+        return ContactItem(
             id = id,
             lookupKey = lookupKey,
             displayName = displayName,
             phoneNumber = phoneNumber
         )
+    }
 
     private fun normalizeForSearch(value: String): String {
         val normalized = Normalizer.normalize(value, Normalizer.Form.NFD)
