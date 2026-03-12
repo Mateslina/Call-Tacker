@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
 import cz.cvut.fit.calltracker.features.dialpad.presentation.DialPadUiEffect
 import cz.cvut.fit.calltracker.features.dialpad.presentation.DialPadUiEvent
 import cz.cvut.fit.calltracker.features.dialpad.presentation.DialPadViewModel
@@ -84,4 +85,16 @@ fun DialPadRoute(
         onSuggestionClick = { viewModel.onEvent(DialPadUiEvent.ContactSuggestionClicked(it)) },
         onSuggestionCallClick = { viewModel.onEvent(DialPadUiEvent.SuggestionCallClicked(it)) }
     )
+
+    if (state.showSimPicker) {
+        SimPickerBottomSheet(
+            options = state.simOptions,
+            onDismiss = {
+                viewModel.onEvent(DialPadUiEvent.SimPickerDismissed)
+            },
+            onSelect = { account ->
+                viewModel.onEvent(DialPadUiEvent.SimSelected(account))
+            }
+        )
+    }
 }

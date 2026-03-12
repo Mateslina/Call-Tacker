@@ -15,6 +15,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
 import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
 import cz.cvut.fit.calltracker.features.contacts.presentation.ContactDetailUiEffect
 import cz.cvut.fit.calltracker.features.contacts.presentation.ContactDetailUiEvent
@@ -114,6 +115,18 @@ fun ContactDetailRoute(
         },
         onMessageShown = { viewModel.onEvent(ContactDetailUiEvent.MessageShown) }
     )
+
+    if (state.showSimPicker) {
+        SimPickerBottomSheet(
+            options = state.simOptions,
+            onDismiss = {
+                viewModel.onEvent(ContactDetailUiEvent.SimPickerDismissed)
+            },
+            onSelect = { account ->
+                viewModel.onEvent(ContactDetailUiEvent.SimSelected(account))
+            }
+        )
+    }
 }
 
 private fun buildEditContactIntent(

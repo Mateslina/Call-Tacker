@@ -3,7 +3,9 @@ package cz.cvut.fit.calltracker.features.recents.presentation
 import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
-import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
+import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
+import cz.cvut.fit.calltracker.core.calling.domain.usecase.PlaceCallWithAccount
+import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -17,7 +19,8 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class RecentsViewModel @Inject constructor(
     private val getRecentCalls: GetRecentCalls,
-    private val placeCall: PlaceCall
+    private val prepareCall: PrepareCall,
+    private val placeCallWithAccount: PlaceCallWithAccount
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(RecentsUiState())
@@ -42,7 +45,11 @@ class RecentsViewModel @Inject constructor(
             }
 
             is RecentsUiEvent.CallClicked -> {
-                pendingCallNumber = event.number
+                val number = event.number.trim()
+                if (number.isBlank()) return
+
+                pendingCallNumber = number
+
                 viewModelScope.launch {
                     _effects.send(
                         RecentsUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
@@ -54,28 +61,75 @@ class RecentsViewModel @Inject constructor(
                 _state.update { it.copy(selectedFilter = event.filter) }
             }
 
-            is RecentsUiEvent.PermissionResult -> {
-                when {
-                    pendingCallNumber != null -> {
-                        if (event.granted) {
-                            val number = pendingCallNumber
-                            pendingCallNumber = null
-                            if (!number.isNullOrBlank()) {
-                                placeCall(number)
-                            }
-                        } else {
-                            pendingCallNumber = null
-                            _state.update { it.copy(message = "CALL_PHONE denied") }
+            is RecentsUiEvent.ReadCallLogPermissionResult -> {
+                if (event.granted) {
+                    load()
+                } else {
+                    _state.update { it.copy(message = "READ_CALL_LOG denied") }
+                }
+            }
+
+            is RecentsUiEvent.CallPermissionResult -> {
+                if (!event.granted) {
+                    pendingCallNumber = null
+                    _state.update { it.copy(message = "CALL_PHONE denied") }
+                    return
+                }
+
+                val number = pendingCallNumber
+                if (number.isNullOrBlank()) {
+                    pendingCallNumber = null
+                    return
+                }
+
+                when (val result = prepareCall(number)) {
+                    is PreparedCall.Ready -> {
+                        pendingCallNumber = null
+                        placeCallWithAccount(number, result.accountHandle)
+                    }
+
+                    is PreparedCall.NeedsAccountSelection -> {
+                        _state.update {
+                            it.copy(
+                                showSimPicker = true,
+                                simOptions = result.options
+                            )
                         }
                     }
+                }
+            }
 
-                    event.granted -> {
-                        load()
-                    }
+            RecentsUiEvent.SimPickerDismissed -> {
+                pendingCallNumber = null
+                _state.update {
+                    it.copy(
+                        showSimPicker = false,
+                        simOptions = emptyList()
+                    )
+                }
+            }
 
-                    else -> {
-                        _state.update { it.copy(message = "READ_CALL_LOG denied") }
+            is RecentsUiEvent.SimSelected -> {
+                val number = pendingCallNumber
+                pendingCallNumber = null
+
+                if (number.isNullOrBlank()) {
+                    _state.update {
+                        it.copy(
+                            showSimPicker = false,
+                            simOptions = emptyList()
+                        )
                     }
+                    return
+                }
+
+                placeCallWithAccount(number, event.account.handle)
+
+                _state.update {
+                    it.copy(
+                        showSimPicker = false,
+                        simOptions = emptyList()
+                    )
                 }
             }
 

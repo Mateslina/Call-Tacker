@@ -3,9 +3,11 @@ package cz.cvut.fit.calltracker.features.dialpad.presentation
 import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
+import cz.cvut.fit.calltracker.core.calling.domain.usecase.PlaceCallWithAccount
+import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
 import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContacts
-import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.text.Normalizer
 import javax.inject.Inject
@@ -18,7 +20,8 @@ import kotlinx.coroutines.launch
 
 @HiltViewModel
 class DialPadViewModel @Inject constructor(
-    private val placeCall: PlaceCall,
+    private val prepareCall: PrepareCall,
+    private val placeCallWithAccount: PlaceCallWithAccount,
     private val getContacts: GetContacts
 ) : ViewModel() {
 
@@ -69,6 +72,7 @@ class DialPadViewModel @Inject constructor(
                 if (number.isBlank()) return
 
                 pendingCallNumber = number
+
                 viewModelScope.launch {
                     _effects.send(
                         DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
@@ -87,6 +91,7 @@ class DialPadViewModel @Inject constructor(
 
             is DialPadUiEvent.SuggestionCallClicked -> {
                 pendingCallNumber = event.contact.phoneNumber
+
                 _state.update {
                     it.copy(enteredNumber = event.contact.phoneNumber)
                 }
@@ -109,13 +114,63 @@ class DialPadViewModel @Inject constructor(
             }
 
             is DialPadUiEvent.CallPermissionResult -> {
-                if (!event.granted) return
+                if (!event.granted) {
+                    pendingCallNumber = null
+                    return
+                }
 
                 val number = pendingCallNumber ?: _state.value.enteredNumber
-                if (number.isNotBlank()) {
-                    placeCall(number)
-                }
                 pendingCallNumber = null
+
+                if (number.isBlank()) return
+
+                when (val result = prepareCall(number)) {
+                    is PreparedCall.Ready -> {
+                        placeCallWithAccount(number, result.accountHandle)
+                    }
+
+                    is PreparedCall.NeedsAccountSelection -> {
+                        _state.update {
+                            it.copy(
+                                showSimPicker = true,
+                                simOptions = result.options
+                            )
+                        }
+                    }
+                }
+            }
+
+            DialPadUiEvent.SimPickerDismissed -> {
+                _state.update {
+                    it.copy(
+                        showSimPicker = false,
+                        simOptions = emptyList()
+                    )
+                }
+            }
+
+            is DialPadUiEvent.SimSelected -> {
+                val number = pendingCallNumber ?: _state.value.enteredNumber
+                pendingCallNumber = null
+
+                if (number.isBlank()) {
+                    _state.update {
+                        it.copy(
+                            showSimPicker = false,
+                            simOptions = emptyList()
+                        )
+                    }
+                    return
+                }
+
+                placeCallWithAccount(number, event.account.handle)
+
+                _state.update {
+                    it.copy(
+                        showSimPicker = false,
+                        simOptions = emptyList()
+                    )
+                }
             }
         }
     }

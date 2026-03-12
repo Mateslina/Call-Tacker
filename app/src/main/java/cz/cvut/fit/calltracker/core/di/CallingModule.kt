@@ -1,7 +1,7 @@
 package cz.cvut.fit.calltracker.core.di
 
-import cz.cvut.fit.calltracker.features.dialpad.data.AndroidCallPlacerRepository
-import cz.cvut.fit.calltracker.features.dialpad.domain.CallPlacerRepository
+import cz.cvut.fit.calltracker.core.calling.data.AndroidCallPlacerRepository
+import cz.cvut.fit.calltracker.core.calling.domain.CallPlacerRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -10,7 +10,7 @@ import javax.inject.Singleton
 
 @Module
 @InstallIn(SingletonComponent::class)
-abstract class DialPadModule {
+abstract class CallingModule {
 
     @Binds
     @Singleton
