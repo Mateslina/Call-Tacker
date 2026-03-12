@@ -3,55 +3,106 @@ package cz.cvut.fit.calltracker.features.telecom.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import androidx.core.content.ContextCompat
-import cz.cvut.fit.calltracker.core.di.CallReceiverEntryPoint
-import cz.cvut.fit.calltracker.features.telecom.ui.OngoingCallActivity
-import dagger.hilt.android.EntryPointAccessors
+import cz.cvut.fit.calltracker.features.telecom.controller.CallController
+import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
+@AndroidEntryPoint
 class CallActionReceiver : BroadcastReceiver() {
 
-    override fun onReceive(context: Context, intent: Intent?) {
-        val entryPoint = EntryPointAccessors.fromApplication(
-            context.applicationContext,
-            CallReceiverEntryPoint::class.java
-        )
+    @Inject lateinit var callController: CallController
 
-        val callController = entryPoint.callController()
-        val callNotification = entryPoint.callNotification()
+    override fun onReceive(context: Context, intent: Intent) {
+        when (intent.action) {
 
-        when (intent?.action) {
-            Actions.ANSWER -> {
-                callController.answer()
-                callNotification.cancelIncoming()
-
-                ContextCompat.startActivity(
-                    context,
-                    Intent(context, OngoingCallActivity::class.java).apply {
-                        addFlags(
-                            Intent.FLAG_ACTIVITY_NEW_TASK or
-                                    Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                                    Intent.FLAG_ACTIVITY_CLEAR_TOP
-                        )
-                    },
-                    null
-                )
+            ACTION_ANSWER -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.answer(callId)
+                } else {
+                    callController.answer()
+                }
             }
 
-            Actions.DECLINE -> {
-                callController.decline()
-                callNotification.cancelIncoming()
+            ACTION_DECLINE -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.decline(callId)
+                } else {
+                    callController.decline()
+                }
             }
 
-            Actions.HANGUP -> {
-                callController.disconnect()
-                callNotification.cancelOngoing()
+            ACTION_HANGUP -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.disconnect(callId)
+                } else {
+                    callController.disconnect()
+                }
+            }
+
+            ACTION_HOLD -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.hold(callId)
+                } else {
+                    callController.hold()
+                }
+            }
+
+            ACTION_UNHOLD -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.unhold(callId)
+                } else {
+                    callController.unhold()
+                }
+            }
+
+            ACTION_MERGE -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.mergeConference(callId)
+                } else {
+                    callController.mergeConference()
+                }
+            }
+
+            ACTION_SWAP -> {
+                val callId = intent.getStringExtra(EXTRA_CALL_ID)
+                if (callId != null) {
+                    callController.swapConference(callId)
+                } else {
+                    callController.swapConference()
+                }
             }
         }
     }
 
-    object Actions {
-        const val ANSWER = "cz.cvut.fit.calltracker.ACTION_ANSWER"
-        const val DECLINE = "cz.cvut.fit.calltracker.ACTION_DECLINE"
-        const val HANGUP = "cz.cvut.fit.calltracker.ACTION_HANGUP"
+    companion object {
+
+        const val EXTRA_CALL_ID = "extra_call_id"
+
+        const val ACTION_ANSWER =
+            "cz.cvut.fit.calltracker.telecom.ACTION_ANSWER"
+
+        const val ACTION_DECLINE =
+            "cz.cvut.fit.calltracker.telecom.ACTION_DECLINE"
+
+        const val ACTION_HANGUP =
+            "cz.cvut.fit.calltracker.telecom.ACTION_HANGUP"
+
+        const val ACTION_HOLD =
+            "cz.cvut.fit.calltracker.telecom.ACTION_HOLD"
+
+        const val ACTION_UNHOLD =
+            "cz.cvut.fit.calltracker.telecom.ACTION_UNHOLD"
+
+        const val ACTION_MERGE =
+            "cz.cvut.fit.calltracker.telecom.ACTION_MERGE"
+
+        const val ACTION_SWAP =
+            "cz.cvut.fit.calltracker.telecom.ACTION_SWAP"
     }
 }

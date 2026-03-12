@@ -1,17 +1,12 @@
 package cz.cvut.fit.calltracker.features.telecom.notification
 
-import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.media.AudioAttributes
-import android.media.RingtoneManager
+import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.app.NotificationManagerCompat
-import cz.cvut.fit.calltracker.R
-import cz.cvut.fit.calltracker.features.telecom.receiver.CallActionReceiver
 import cz.cvut.fit.calltracker.features.telecom.session.CallSessionManager
 import cz.cvut.fit.calltracker.features.telecom.ui.IncomingCallActivity
 import cz.cvut.fit.calltracker.features.telecom.ui.OngoingCallActivity
@@ -25,152 +20,161 @@ class CallNotification @Inject constructor(
     private val callSessionManager: CallSessionManager
 ) {
 
-    companion object {
-        private const val INCOMING_CHANNEL_ID = "call_incoming_channel"
-        private const val ONGOING_CHANNEL_ID = "call_ongoing_channel"
-
-        private const val INCOMING_ID = 1
-        private const val ONGOING_ID = 2
+    enum class IncomingStyle {
+        HEADS_UP,
+        SILENT
     }
+
+    private val notificationManager =
+        context.getSystemService(NotificationManager::class.java)
 
     init {
         createChannels()
     }
 
-    private fun createChannels() {
-        val manager = context.getSystemService(NotificationManager::class.java)
-
-        val ringtoneUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_RINGTONE)
-        val ringtoneAttrs = AudioAttributes.Builder()
-            .setUsage(AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
-            .build()
-
-        val incomingChannel = NotificationChannel(
-            INCOMING_CHANNEL_ID,
-            "Incoming calls",
-            NotificationManager.IMPORTANCE_HIGH
-        ).apply {
-            description = "Incoming call alerts"
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            enableVibration(true)
-            setSound(ringtoneUri, ringtoneAttrs)
-        }
-
-        val ongoingChannel = NotificationChannel(
-            ONGOING_CHANNEL_ID,
-            "Ongoing calls",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Current ongoing call"
-            lockscreenVisibility = Notification.VISIBILITY_PUBLIC
-            setSound(null, null)
-            enableVibration(false)
-        }
-
-        manager.createNotificationChannel(incomingChannel)
-        manager.createNotificationChannel(ongoingChannel)
-    }
-
-    fun showIncoming() {
+    fun showIncoming(style: IncomingStyle) {
         val state = callSessionManager.state.value
-        val callerTitle = state.title
+        val call = state.incomingCall ?: return
 
-        val answerPendingIntent = PendingIntent.getBroadcast(
-            context,
-            100,
-            Intent(context, CallActionReceiver::class.java).apply {
-                action = CallActionReceiver.Actions.ANSWER
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val channelId = when (style) {
+            IncomingStyle.HEADS_UP -> CHANNEL_INCOMING_HEADS_UP
+            IncomingStyle.SILENT -> CHANNEL_INCOMING_SILENT
+        }
 
-        val declinePendingIntent = PendingIntent.getBroadcast(
-            context,
-            101,
-            Intent(context, CallActionReceiver::class.java).apply {
-                action = CallActionReceiver.Actions.DECLINE
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+        val priority = when (style) {
+            IncomingStyle.HEADS_UP -> NotificationCompat.PRIORITY_HIGH
+            IncomingStyle.SILENT -> NotificationCompat.PRIORITY_DEFAULT
+        }
 
-        val fullScreenPendingIntent = PendingIntent.getActivity(
-            context,
-            102,
-            Intent(context, IncomingCallActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val notification =
+            NotificationCompat.Builder(context, channelId)
+                .setSmallIcon(android.R.drawable.sym_call_incoming)
+                .setContentTitle(call.title)
+                .setContentText(call.statusLabel)
+                .setPriority(priority)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(false)
+                .setContentIntent(incomingContentIntent())
+                .addAction(
+                    android.R.drawable.sym_action_call,
+                    "Answer",
+                    CallActionIntents.answer(context, call.id)
                 )
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    "Decline",
+                    CallActionIntents.decline(context, call.id)
+                )
+                .build()
 
-        val notification = NotificationCompat.Builder(context, INCOMING_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle("Incoming call")
-            .setContentText(callerTitle)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setPriority(NotificationCompat.PRIORITY_MAX)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setOngoing(true)
-            .setAutoCancel(false)
-            .setContentIntent(fullScreenPendingIntent)
-            .setFullScreenIntent(fullScreenPendingIntent, true)
-            .addAction(0, "Decline", declinePendingIntent)
-            .addAction(0, "Answer", answerPendingIntent)
-            .build()
-
-        NotificationManagerCompat.from(context).notify(INCOMING_ID, notification)
+        notificationManager.notify(NOTIFICATION_INCOMING, notification)
     }
 
     fun showOngoing() {
         val state = callSessionManager.state.value
-        val callerTitle = state.title
-        val callerSubtitle = state.subtitle ?: state.statusLabel
+        val call = state.primaryCall ?: return
 
-        val hangupPendingIntent = PendingIntent.getBroadcast(
-            context,
-            200,
-            Intent(context, CallActionReceiver::class.java).apply {
-                action = CallActionReceiver.Actions.HANGUP
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        val openCallUiPendingIntent = PendingIntent.getActivity(
-            context,
-            201,
-            Intent(context, OngoingCallActivity::class.java).apply {
-                addFlags(
-                    Intent.FLAG_ACTIVITY_NEW_TASK or
-                            Intent.FLAG_ACTIVITY_SINGLE_TOP or
-                            Intent.FLAG_ACTIVITY_CLEAR_TOP
+        val notification =
+            NotificationCompat.Builder(context, CHANNEL_ONGOING)
+                .setSmallIcon(android.R.drawable.sym_call_outgoing)
+                .setContentTitle(call.title)
+                .setContentText(call.statusLabel)
+                .setCategory(NotificationCompat.CATEGORY_CALL)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .setOngoing(true)
+                .setOnlyAlertOnce(true)
+                .setContentIntent(ongoingContentIntent())
+                .addAction(
+                    android.R.drawable.ic_menu_close_clear_cancel,
+                    "Hang up",
+                    CallActionIntents.hangup(context, call.id)
                 )
-            },
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
+                .build()
 
-        val notification = NotificationCompat.Builder(context, ONGOING_CHANNEL_ID)
-            .setSmallIcon(R.drawable.ic_launcher_foreground)
-            .setContentTitle(callerTitle)
-            .setContentText(callerSubtitle)
-            .setCategory(NotificationCompat.CATEGORY_CALL)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-            .setContentIntent(openCallUiPendingIntent)
-            .addAction(0, "Hang up", hangupPendingIntent)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .build()
-
-        NotificationManagerCompat.from(context).notify(ONGOING_ID, notification)
+        notificationManager.notify(NOTIFICATION_ONGOING, notification)
     }
 
     fun cancelIncoming() {
-        NotificationManagerCompat.from(context).cancel(INCOMING_ID)
+        notificationManager.cancel(NOTIFICATION_INCOMING)
     }
 
     fun cancelOngoing() {
-        NotificationManagerCompat.from(context).cancel(ONGOING_ID)
+        notificationManager.cancel(NOTIFICATION_ONGOING)
+    }
+
+    private fun incomingContentIntent(): PendingIntent {
+        val intent = Intent(context, IncomingCallActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+
+        return PendingIntent.getActivity(
+            context,
+            2001,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun ongoingContentIntent(): PendingIntent {
+        val intent = Intent(context, OngoingCallActivity::class.java).apply {
+            addFlags(
+                Intent.FLAG_ACTIVITY_NEW_TASK or
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP or
+                        Intent.FLAG_ACTIVITY_CLEAR_TOP
+            )
+        }
+
+        return PendingIntent.getActivity(
+            context,
+            2002,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+    }
+
+    private fun createChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+
+        val incomingHeadsUpChannel = NotificationChannel(
+            CHANNEL_INCOMING_HEADS_UP,
+            "Incoming Calls",
+            NotificationManager.IMPORTANCE_HIGH
+        )
+
+        val incomingSilentChannel = NotificationChannel(
+            CHANNEL_INCOMING_SILENT,
+            "Incoming Calls Full Screen",
+            NotificationManager.IMPORTANCE_DEFAULT
+        ).apply {
+            setSound(null, null)
+            enableVibration(false)
+            setShowBadge(false)
+        }
+
+        val ongoingChannel = NotificationChannel(
+            CHANNEL_ONGOING,
+            "Ongoing Calls",
+            NotificationManager.IMPORTANCE_LOW
+        )
+
+        notificationManager.createNotificationChannel(incomingHeadsUpChannel)
+        notificationManager.createNotificationChannel(incomingSilentChannel)
+        notificationManager.createNotificationChannel(ongoingChannel)
+    }
+
+    companion object {
+        const val CHANNEL_INCOMING_HEADS_UP = "incoming_calls_heads_up"
+        const val CHANNEL_INCOMING_SILENT = "incoming_calls_silent"
+        const val CHANNEL_ONGOING = "ongoing_calls"
+
+        const val NOTIFICATION_INCOMING = 1001
+        const val NOTIFICATION_ONGOING = 1002
     }
 }

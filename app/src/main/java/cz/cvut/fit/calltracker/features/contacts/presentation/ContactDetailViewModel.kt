@@ -3,10 +3,12 @@ package cz.cvut.fit.calltracker.features.contacts.presentation
 import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
+import cz.cvut.fit.calltracker.core.calling.domain.usecase.PlaceCallWithAccount
+import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.DeleteContactByLookupKey
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContactByLookupKey
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.InvalidateContactsCache
-import cz.cvut.fit.calltracker.features.dialpad.domain.usecase.PlaceCall
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
@@ -21,7 +23,8 @@ class ContactDetailViewModel @Inject constructor(
     private val getContactByLookupKey: GetContactByLookupKey,
     private val deleteContactByLookupKey: DeleteContactByLookupKey,
     private val invalidateContactsCache: InvalidateContactsCache,
-    private val placeCall: PlaceCall
+    private val prepareCall: PrepareCall,
+    private val placeCallWithAccount: PlaceCallWithAccount
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ContactDetailUiState())
@@ -31,6 +34,7 @@ class ContactDetailViewModel @Inject constructor(
     val effects = _effects.receiveAsFlow()
 
     private var currentLookupKey: String = ""
+    private var pendingCallNumber: String? = null
 
     fun onEvent(event: ContactDetailUiEvent) {
         when (event) {
@@ -45,6 +49,7 @@ class ContactDetailViewModel @Inject constructor(
 
             is ContactDetailUiEvent.ContactsPermissionResult -> {
                 if (!event.granted) {
+                    pendingCallNumber = null
                     _state.update {
                         it.copy(
                             hasReadContactsPermission = false,
@@ -60,6 +65,14 @@ class ContactDetailViewModel @Inject constructor(
             }
 
             ContactDetailUiEvent.CallClicked -> {
+                val number = _state.value.contact?.phoneNumber?.trim()
+                if (number.isNullOrBlank()) {
+                    _state.update { it.copy(message = "Phone number not available") }
+                    return
+                }
+
+                pendingCallNumber = number
+
                 viewModelScope.launch {
                     _effects.send(
                         ContactDetailUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
@@ -69,12 +82,67 @@ class ContactDetailViewModel @Inject constructor(
 
             is ContactDetailUiEvent.CallPermissionResult -> {
                 if (!event.granted) {
+                    pendingCallNumber = null
                     _state.update { it.copy(message = "Call permission denied") }
-                } else {
-                    val number = _state.value.contact?.phoneNumber
-                    if (!number.isNullOrBlank()) {
-                        placeCall(number)
+                    return
+                }
+
+                val number = pendingCallNumber ?: _state.value.contact?.phoneNumber?.trim()
+                if (number.isNullOrBlank()) {
+                    pendingCallNumber = null
+                    _state.update { it.copy(message = "Phone number not available") }
+                    return
+                }
+
+                when (val result = prepareCall(number)) {
+                    is PreparedCall.Ready -> {
+                        pendingCallNumber = null
+                        placeCallWithAccount(number, result.accountHandle)
                     }
+
+                    is PreparedCall.NeedsAccountSelection -> {
+                        _state.update {
+                            it.copy(
+                                showSimPicker = true,
+                                simOptions = result.options
+                            )
+                        }
+                    }
+                }
+            }
+
+            ContactDetailUiEvent.SimPickerDismissed -> {
+                pendingCallNumber = null
+                _state.update {
+                    it.copy(
+                        showSimPicker = false,
+                        simOptions = emptyList()
+                    )
+                }
+            }
+
+            is ContactDetailUiEvent.SimSelected -> {
+                val number = pendingCallNumber ?: _state.value.contact?.phoneNumber?.trim()
+                pendingCallNumber = null
+
+                if (number.isNullOrBlank()) {
+                    _state.update {
+                        it.copy(
+                            showSimPicker = false,
+                            simOptions = emptyList(),
+                            message = "Phone number not available"
+                        )
+                    }
+                    return
+                }
+
+                placeCallWithAccount(number, event.account.handle)
+
+                _state.update {
+                    it.copy(
+                        showSimPicker = false,
+                        simOptions = emptyList()
+                    )
                 }
             }
 

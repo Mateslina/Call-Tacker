@@ -25,5 +25,7 @@ interface CallSessionManager {
 
     fun clearEnteredDigits()
 
-    fun onCallRemoved()
+    fun selectCall(callId: String)
+
+    fun onCallRemoved(call: Call)
 }

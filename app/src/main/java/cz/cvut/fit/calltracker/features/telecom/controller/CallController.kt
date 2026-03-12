@@ -2,63 +2,104 @@ package cz.cvut.fit.calltracker.features.telecom.controller
 
 import android.telecom.Call
 import android.telecom.VideoProfile
+import cz.cvut.fit.calltracker.features.telecom.session.CallSessionManager
+import cz.cvut.fit.calltracker.features.telecom.session.TelecomCallStore
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class CallController @Inject constructor() {
+class CallController @Inject constructor(
+    private val telecomCallStore: TelecomCallStore,
+    private val callSessionManager: CallSessionManager
+) {
 
-    @Volatile
-    private var currentCall: Call? = null
-
-    fun setCall(call: Call?) {
-        currentCall = call
-    }
-
-    fun clearCall() {
-        currentCall = null
-    }
-
-    fun hasCall(): Boolean = currentCall != null
+    fun hasCall(): Boolean = telecomCallStore.hasAnyCall()
 
     fun answer() {
-        currentCall?.answer(VideoProfile.STATE_AUDIO_ONLY)
+        targetIncomingCall()?.answer(VideoProfile.STATE_AUDIO_ONLY)
+    }
+
+    fun answer(callId: String) {
+        telecomCallStore.getCall(callId)?.answer(VideoProfile.STATE_AUDIO_ONLY)
     }
 
     fun decline() {
-        currentCall?.reject(false, null)
+        targetIncomingCall()?.reject(false, null)
+    }
+
+    fun decline(callId: String) {
+        telecomCallStore.getCall(callId)?.reject(false, null)
     }
 
     fun disconnect() {
-        currentCall?.disconnect()
+        targetSelectedOrPrimaryCall()?.disconnect()
+    }
+
+    fun disconnect(callId: String) {
+        telecomCallStore.getCall(callId)?.disconnect()
     }
 
     fun playDtmfTone(digit: Char) {
-        currentCall?.playDtmfTone(digit)
+        targetSelectedOrPrimaryCall()?.playDtmfTone(digit)
+    }
+
+    fun playDtmfTone(callId: String, digit: Char) {
+        telecomCallStore.getCall(callId)?.playDtmfTone(digit)
     }
 
     fun stopDtmfTone() {
-        currentCall?.stopDtmfTone()
+        targetSelectedOrPrimaryCall()?.stopDtmfTone()
+    }
+
+    fun stopDtmfTone(callId: String) {
+        telecomCallStore.getCall(callId)?.stopDtmfTone()
     }
 
     fun hold() {
-        currentCall?.hold()
+        targetSelectedOrPrimaryCall()?.hold()
+    }
+
+    fun hold(callId: String) {
+        telecomCallStore.getCall(callId)?.hold()
     }
 
     fun unhold() {
-        currentCall?.unhold()
+        targetSelectedOrPrimaryCall()?.unhold()
+    }
+
+    fun unhold(callId: String) {
+        telecomCallStore.getCall(callId)?.unhold()
     }
 
     fun canHold(): Boolean {
-        val details = currentCall?.details ?: return false
+        val details = targetSelectedOrPrimaryCall()?.details ?: return false
         return details.can(Call.Details.CAPABILITY_HOLD)
     }
 
     fun swapConference() {
-        currentCall?.swapConference()
+        targetSelectedOrPrimaryCall()?.swapConference()
+    }
+
+    fun swapConference(callId: String) {
+        telecomCallStore.getCall(callId)?.swapConference()
     }
 
     fun mergeConference() {
-        currentCall?.mergeConference()
+        targetSelectedOrPrimaryCall()?.mergeConference()
+    }
+
+    fun mergeConference(callId: String) {
+        telecomCallStore.getCall(callId)?.mergeConference()
+    }
+
+    private fun targetIncomingCall(): Call? {
+        val incomingId = callSessionManager.state.value.incomingCallId ?: return null
+        return telecomCallStore.getCall(incomingId)
+    }
+
+    private fun targetSelectedOrPrimaryCall(): Call? {
+        val sessionState = callSessionManager.state.value
+        val preferredId = sessionState.selectedCallId ?: sessionState.primaryCallId ?: return null
+        return telecomCallStore.getCall(preferredId)
     }
 }

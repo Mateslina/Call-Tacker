@@ -4,27 +4,98 @@ import cz.cvut.fit.calltracker.features.telecom.audio.AudioRouteOption
 import cz.cvut.fit.calltracker.features.telecom.audio.AudioRouteType
 
 data class CallUiState(
-    val status: CallStatus = CallStatus.Idle,
+    val calls: List<CallItemUiState> = emptyList(),
+    val primaryCallId: String? = null,
+    val incomingCallId: String? = null,
+    val selectedCallId: String? = null,
+    val isMuted: Boolean = false,
+    val isSpeakerOn: Boolean = false,
+    val isKeypadVisible: Boolean = false,
+    val enteredDigits: String = "",
+    val currentAudioRoute: AudioRouteOption? = null,
+    val availableAudioRoutes: List<AudioRouteOption> = emptyList()
+) {
+
+    val primaryCall: CallItemUiState?
+        get() = calls.firstOrNull { it.id == primaryCallId }
+
+    val incomingCall: CallItemUiState?
+        get() = calls.firstOrNull { it.id == incomingCallId }
+
+    val selectedCall: CallItemUiState?
+        get() = calls.firstOrNull { it.id == selectedCallId }
+
+    val secondaryCalls: List<CallItemUiState>
+        get() {
+            val hiddenIds = setOfNotNull(primaryCallId, incomingCallId)
+            return calls.filterNot { it.id in hiddenIds }
+        }
+
+    private val displayCall: CallItemUiState?
+        get() = incomingCall ?: selectedCall ?: primaryCall ?: calls.firstOrNull()
+
+    val hasCall: Boolean
+        get() = calls.any { it.status != CallStatus.Disconnected }
+
+    val status: CallStatus
+        get() = displayCall?.status ?: CallStatus.Idle
+
+    val number: String?
+        get() = displayCall?.number
+
+    val displayName: String?
+        get() = displayCall?.displayName
+
+    val formattedNumber: String?
+        get() = displayCall?.formattedNumber
+
+    val isIncoming: Boolean
+        get() = displayCall?.isIncoming ?: false
+
+    val connectedAtElapsedRealtime: Long?
+        get() = displayCall?.connectedAtElapsedRealtime
+
+    val isOnHold: Boolean
+        get() = displayCall?.isOnHold ?: false
+
+    val canHold: Boolean
+        get() = displayCall?.canHold ?: false
+
+    val canSwap: Boolean
+        get() = displayCall?.canSwap ?: false
+
+    val canMerge: Boolean
+        get() = displayCall?.canMerge ?: false
+
+    val title: String
+        get() = displayCall?.title ?: "Unknown"
+
+    val subtitle: String?
+        get() = displayCall?.subtitle
+
+    val statusLabel: String
+        get() = displayCall?.statusLabel ?: "No call"
+
+    val audioRouteLabel: String
+        get() = currentAudioRoute?.label ?: "Audio"
+
+    val isBluetoothActive: Boolean
+        get() = currentAudioRoute?.type == AudioRouteType.BLUETOOTH
+}
+
+data class CallItemUiState(
+    val id: String,
+    val status: CallStatus,
     val number: String? = null,
     val displayName: String? = null,
     val formattedNumber: String? = null,
     val isIncoming: Boolean = false,
     val connectedAtElapsedRealtime: Long? = null,
-    val isMuted: Boolean = false,
-    val isSpeakerOn: Boolean = false,
-    val isKeypadVisible: Boolean = false,
-    val enteredDigits: String = "",
     val isOnHold: Boolean = false,
     val canHold: Boolean = false,
     val canSwap: Boolean = false,
-    val canMerge: Boolean = false,
-    val currentAudioRoute: AudioRouteOption? = null,
-    val availableAudioRoutes: List<AudioRouteOption> = emptyList()
+    val canMerge: Boolean = false
 ) {
-
-    val hasCall: Boolean
-        get() = status != CallStatus.Idle && status != CallStatus.Disconnected
-
     val title: String
         get() = displayName ?: formattedNumber ?: number ?: "Unknown"
 
@@ -34,7 +105,6 @@ data class CallUiState(
     val statusLabel: String
         get() = when {
             isOnHold -> "On hold"
-            status == CallStatus.Idle -> "No call"
             status == CallStatus.Ringing && isIncoming -> "Incoming call"
             status == CallStatus.Ringing -> "Ringing"
             status == CallStatus.Dialing -> "Calling…"
@@ -43,10 +113,4 @@ data class CallUiState(
             status == CallStatus.Disconnected -> "Call ended"
             else -> "Call"
         }
-
-    val audioRouteLabel: String
-        get() = currentAudioRoute?.label ?: "Audio"
-
-    val isBluetoothActive: Boolean
-        get() = currentAudioRoute?.type == AudioRouteType.BLUETOOTH
 }

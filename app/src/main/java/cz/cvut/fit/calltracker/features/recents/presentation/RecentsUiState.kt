@@ -1,12 +1,15 @@
 package cz.cvut.fit.calltracker.features.recents.presentation
 
+import cz.cvut.fit.calltracker.core.calling.domain.model.CallAccountItem
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 
 data class RecentsUiState(
     val isLoading: Boolean = false,
     val items: List<CallLogEntry> = emptyList(),
     val selectedFilter: RecentsFilter = RecentsFilter.ALL,
-    val message: String? = null
+    val message: String? = null,
+    val showSimPicker: Boolean = false,
+    val simOptions: List<CallAccountItem> = emptyList()
 ) {
     val filteredItems: List<CallLogEntry>
         get() = items.filter { selectedFilter.matches(it.type) }
