@@ -10,4 +10,6 @@ sealed interface PreparedCall {
     data class NeedsAccountSelection(
         val options: List<CallAccountItem>
     ) : PreparedCall
+
+    data object Emergency : PreparedCall
 }

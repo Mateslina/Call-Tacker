@@ -120,13 +120,20 @@ class DialPadViewModel @Inject constructor(
                 }
 
                 val number = pendingCallNumber ?: _state.value.enteredNumber
-                pendingCallNumber = null
-
-                if (number.isBlank()) return
+                if (number.isBlank()) {
+                    pendingCallNumber = null
+                    return
+                }
 
                 when (val result = prepareCall(number)) {
                     is PreparedCall.Ready -> {
+                        pendingCallNumber = null
                         placeCallWithAccount(number, result.accountHandle)
+                    }
+
+                    PreparedCall.Emergency -> {
+                        pendingCallNumber = null
+                        placeCallWithAccount(number, null)
                     }
 
                     is PreparedCall.NeedsAccountSelection -> {
@@ -141,6 +148,7 @@ class DialPadViewModel @Inject constructor(
             }
 
             DialPadUiEvent.SimPickerDismissed -> {
+                pendingCallNumber = null
                 _state.update {
                     it.copy(
                         showSimPicker = false,

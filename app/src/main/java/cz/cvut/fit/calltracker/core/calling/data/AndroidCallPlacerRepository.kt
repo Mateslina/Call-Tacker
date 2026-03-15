@@ -10,6 +10,7 @@ import androidx.annotation.RequiresPermission
 import cz.cvut.fit.calltracker.core.calling.domain.CallPlacerRepository
 import cz.cvut.fit.calltracker.core.calling.domain.model.CallAccountItem
 import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
+import cz.cvut.fit.calltracker.core.calling.util.EmergencyNumberUtils
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 
@@ -49,6 +50,10 @@ class AndroidCallPlacerRepository @Inject constructor(
 
     @RequiresPermission(Manifest.permission.READ_PHONE_STATE)
     override fun prepareCall(number: String): PreparedCall {
+        if (EmergencyNumberUtils.isEmergencyNumber(context, number)) {
+            return PreparedCall.Emergency
+        }
+
         val accounts = getCallAccounts()
 
         return when {

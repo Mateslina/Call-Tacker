@@ -133,6 +133,11 @@ class RecentsViewModel @Inject constructor(
                         placeCallWithAccount(number, result.accountHandle)
                     }
 
+                    PreparedCall.Emergency -> {
+                        pendingCallNumber = null
+                        placeCallWithAccount(number, null)
+                    }
+
                     is PreparedCall.NeedsAccountSelection -> {
                         _state.update {
                             it.copy(
