@@ -23,6 +23,9 @@ import cz.cvut.fit.calltracker.features.dialpad.presentation.DialPadViewModel
 @Composable
 fun DialPadRoute(
     contentPadding: PaddingValues,
+    initialNumber: String = "",
+    shouldAutoPlaceCall: Boolean = false,
+    onExternalNumberHandled: () -> Unit = {},
     viewModel: DialPadViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -46,6 +49,18 @@ fun DialPadRoute(
 
     LaunchedEffect(Unit) {
         viewModel.onEvent(DialPadUiEvent.ScreenOpened)
+    }
+
+    LaunchedEffect(initialNumber, shouldAutoPlaceCall) {
+        if (initialNumber.isBlank()) return@LaunchedEffect
+
+        viewModel.onEvent(
+            DialPadUiEvent.ExternalNumberReceived(
+                number = initialNumber,
+                shouldAutoPlaceCall = shouldAutoPlaceCall
+            )
+        )
+        onExternalNumberHandled()
     }
 
     LaunchedEffect(Unit) {

@@ -103,6 +103,29 @@ class DialPadViewModel @Inject constructor(
                 }
             }
 
+            is DialPadUiEvent.ExternalNumberReceived -> {
+                val sanitizedNumber = sanitizeExternalNumber(event.number)
+                if (sanitizedNumber.isBlank()) return
+
+                _state.update {
+                    it.copy(
+                        enteredNumber = sanitizedNumber,
+                        suggestions = emptyList()
+                    )
+                }
+                refreshSuggestions()
+
+                if (event.shouldAutoPlaceCall) {
+                    pendingCallNumber = sanitizedNumber
+
+                    viewModelScope.launch {
+                        _effects.send(
+                            DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
+                        )
+                    }
+                }
+            }
+
             is DialPadUiEvent.ContactsPermissionResult -> {
                 _state.update { it.copy(hasContactsPermission = event.granted) }
 
@@ -296,6 +319,14 @@ class DialPadViewModel @Inject constructor(
         }
 
         return builder.toString()
+    }
+
+    private fun sanitizeExternalNumber(value: String): String {
+        return value
+            .trim()
+            .filter { char ->
+                char.isDigit() || char == '+' || char == '*' || char == '#' || char == ',' || char == ';'
+            }
     }
 
     private data class ScoredContact(

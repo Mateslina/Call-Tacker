@@ -2,6 +2,7 @@ package cz.cvut.fit.calltracker.features.telecom.controller
 
 import android.telecom.Call
 import android.telecom.VideoProfile
+import cz.cvut.fit.calltracker.features.telecom.audio.TelecomServiceBridge
 import cz.cvut.fit.calltracker.features.telecom.session.CallSessionManager
 import cz.cvut.fit.calltracker.features.telecom.session.TelecomCallStore
 import javax.inject.Inject
@@ -10,7 +11,8 @@ import javax.inject.Singleton
 @Singleton
 class CallController @Inject constructor(
     private val telecomCallStore: TelecomCallStore,
-    private val callSessionManager: CallSessionManager
+    private val callSessionManager: CallSessionManager,
+    private val telecomServiceBridge: TelecomServiceBridge
 ) {
 
     fun hasCall(): Boolean = telecomCallStore.hasAnyCall()
@@ -90,6 +92,15 @@ class CallController @Inject constructor(
 
     fun mergeConference(callId: String) {
         telecomCallStore.getCall(callId)?.mergeConference()
+    }
+
+    fun silenceRinger() {
+        val service = telecomServiceBridge.currentService() ?: return
+
+        runCatching {
+            val method = service.javaClass.getMethod("silenceRinger")
+            method.invoke(service)
+        }
     }
 
     private fun targetIncomingCall(): Call? {

@@ -3,7 +3,11 @@ package cz.cvut.fit.calltracker.features.telecom.receiver
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import cz.cvut.fit.calltracker.features.telecom.audio.AudioRouteType
+import cz.cvut.fit.calltracker.features.telecom.audio.CallAudioController
 import cz.cvut.fit.calltracker.features.telecom.controller.CallController
+import cz.cvut.fit.calltracker.features.telecom.notification.IncomingCallRinger
+import cz.cvut.fit.calltracker.features.telecom.session.CallSessionManager
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
@@ -11,10 +15,12 @@ import javax.inject.Inject
 class CallActionReceiver : BroadcastReceiver() {
 
     @Inject lateinit var callController: CallController
+    @Inject lateinit var callAudioController: CallAudioController
+    @Inject lateinit var callSessionManager: CallSessionManager
+    @Inject lateinit var incomingCallRinger: IncomingCallRinger
 
     override fun onReceive(context: Context, intent: Intent) {
         when (intent.action) {
-
             ACTION_ANSWER -> {
                 val callId = intent.getStringExtra(EXTRA_CALL_ID)
                 if (callId != null) {
@@ -77,11 +83,37 @@ class CallActionReceiver : BroadcastReceiver() {
                     callController.swapConference()
                 }
             }
+
+            ACTION_SILENCE -> {
+                incomingCallRinger.silence()
+                callController.silenceRinger()
+            }
+
+            ACTION_TOGGLE_MUTE -> {
+                val state = callSessionManager.state.value
+                val newMuted = !state.isMuted
+
+                callAudioController.setMuted(newMuted)
+                callSessionManager.updateAudioState(
+                    isMuted = newMuted,
+                    isSpeakerOn = state.isSpeakerOn
+                )
+            }
+
+            ACTION_TOGGLE_SPEAKER -> {
+                val state = callSessionManager.state.value
+                val enableSpeaker = state.currentAudioRoute?.type != AudioRouteType.SPEAKER
+
+                callAudioController.setSpeakerOn(enableSpeaker)
+                callSessionManager.updateAudioState(
+                    isMuted = state.isMuted,
+                    isSpeakerOn = enableSpeaker
+                )
+            }
         }
     }
 
     companion object {
-
         const val EXTRA_CALL_ID = "extra_call_id"
 
         const val ACTION_ANSWER =
@@ -104,5 +136,14 @@ class CallActionReceiver : BroadcastReceiver() {
 
         const val ACTION_SWAP =
             "cz.cvut.fit.calltracker.telecom.ACTION_SWAP"
+
+        const val ACTION_SILENCE =
+            "cz.cvut.fit.calltracker.telecom.ACTION_SILENCE"
+
+        const val ACTION_TOGGLE_MUTE =
+            "cz.cvut.fit.calltracker.telecom.ACTION_TOGGLE_MUTE"
+
+        const val ACTION_TOGGLE_SPEAKER =
+            "cz.cvut.fit.calltracker.telecom.ACTION_TOGGLE_SPEAKER"
     }
 }

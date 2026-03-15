@@ -13,7 +13,8 @@ data class CallUiState(
     val isKeypadVisible: Boolean = false,
     val enteredDigits: String = "",
     val currentAudioRoute: AudioRouteOption? = null,
-    val availableAudioRoutes: List<AudioRouteOption> = emptyList()
+    val availableAudioRoutes: List<AudioRouteOption> = emptyList(),
+    val lastEndedCall: EndedCallUiState? = null
 ) {
 
     val primaryCall: CallItemUiState?
@@ -81,6 +82,9 @@ data class CallUiState(
 
     val isBluetoothActive: Boolean
         get() = currentAudioRoute?.type == AudioRouteType.BLUETOOTH
+
+    val hasPostCall: Boolean
+        get() = lastEndedCall != null
 }
 
 data class CallItemUiState(
@@ -110,7 +114,17 @@ data class CallItemUiState(
             status == CallStatus.Dialing -> "Calling…"
             status == CallStatus.Connecting -> "Connecting…"
             status == CallStatus.Active -> "In call"
-            status == CallStatus.Disconnected -> "Call ended"
-            else -> "Call"
+            status == CallStatus.Disconnected -> "Disconnected"
+            else -> "Idle"
         }
 }
+
+data class EndedCallUiState(
+    val id: String,
+    val title: String,
+    val subtitle: String?,
+    val number: String?,
+    val durationSeconds: Long,
+    val endedAtMillis: Long,
+    val summaryLabel: String
+)

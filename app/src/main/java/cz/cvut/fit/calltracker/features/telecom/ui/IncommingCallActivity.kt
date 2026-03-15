@@ -37,8 +37,30 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class IncomingCallActivity : ComponentActivity() {
 
+    companion object {
+        @Volatile
+        private var visibleInForeground: Boolean = false
+
+        fun isVisibleInForeground(): Boolean = visibleInForeground
+    }
+
     @Inject lateinit var callSessionManager: CallSessionManager
     @Inject lateinit var callController: CallController
+
+    override fun onStart() {
+        super.onStart()
+        visibleInForeground = true
+    }
+
+    override fun onStop() {
+        visibleInForeground = false
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        visibleInForeground = false
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

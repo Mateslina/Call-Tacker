@@ -7,7 +7,9 @@ import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import cz.cvut.fit.calltracker.core.navigation.AppNav
 import cz.cvut.fit.calltracker.core.platform.DefaultDialerManager
 import cz.cvut.fit.calltracker.core.ui.theme.CallTrackerTheme
@@ -16,7 +18,8 @@ import dagger.hilt.android.AndroidEntryPoint
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
-    private val phoneNumberState = mutableStateOf("")
+    private var pendingDialNumber by mutableStateOf("")
+    private var pendingAutoPlaceCall by mutableStateOf(false)
 
     private val defaultDialerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
@@ -38,13 +41,16 @@ class MainActivity : ComponentActivity() {
 
         enableEdgeToEdge()
 
-        phoneNumberState.value = extractTelNumber(intent) ?: ""
-
+        applyIntent(intent)
         maybeRequestDefaultDialer()
 
         setContent {
             CallTrackerTheme {
-                AppNav()
+                AppNav(
+                    initialDialNumber = pendingDialNumber,
+                    shouldAutoPlaceInitialCall = pendingAutoPlaceCall,
+                    onInitialDialRequestConsumed = ::clearPendingDialRequest
+                )
             }
         }
     }
@@ -52,7 +58,7 @@ class MainActivity : ComponentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        phoneNumberState.value = extractTelNumber(intent) ?: ""
+        applyIntent(intent)
     }
 
     private fun maybeRequestDefaultDialer() {
@@ -60,9 +66,37 @@ class MainActivity : ComponentActivity() {
         defaultDialerLauncher.launch(intent)
     }
 
-    private fun extractTelNumber(intent: Intent?): String? {
+    private fun applyIntent(intent: Intent?) {
+        val request = extractTelRequest(intent)
+        pendingDialNumber = request?.number.orEmpty()
+        pendingAutoPlaceCall = request?.shouldAutoPlaceCall == true
+    }
+
+    private fun clearPendingDialRequest() {
+        pendingDialNumber = ""
+        pendingAutoPlaceCall = false
+    }
+
+    private fun extractTelRequest(intent: Intent?): TelRequest? {
         val data: Uri = intent?.data ?: return null
         if (data.scheme != "tel") return null
-        return data.schemeSpecificPart?.trim()?.takeIf { it.isNotBlank() }
+
+        val number = data.schemeSpecificPart
+            ?.trim()
+            ?.takeIf { it.isNotBlank() }
+            ?: return null
+
+        val action = intent.action
+        val shouldAutoPlaceCall = action == Intent.ACTION_CALL
+
+        return TelRequest(
+            number = number,
+            shouldAutoPlaceCall = shouldAutoPlaceCall
+        )
     }
+
+    private data class TelRequest(
+        val number: String,
+        val shouldAutoPlaceCall: Boolean
+    )
 }

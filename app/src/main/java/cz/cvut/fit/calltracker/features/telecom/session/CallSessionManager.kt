@@ -28,4 +28,6 @@ interface CallSessionManager {
     fun selectCall(callId: String)
 
     fun onCallRemoved(call: Call)
+
+    fun dismissPostCall()
 }

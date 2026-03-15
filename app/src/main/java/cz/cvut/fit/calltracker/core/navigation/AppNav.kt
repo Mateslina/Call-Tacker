@@ -9,6 +9,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.NavGraph.Companion.findStartDestination
@@ -26,7 +27,11 @@ import cz.cvut.fit.calltracker.features.dialpad.ui.DialPadRoute
 import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
 
 @Composable
-fun AppNav() {
+fun AppNav(
+    initialDialNumber: String = "",
+    shouldAutoPlaceInitialCall: Boolean = false,
+    onInitialDialRequestConsumed: () -> Unit = {}
+) {
     val navController = rememberNavController()
     val context = LocalContext.current
     val backStack by navController.currentBackStackEntryAsState()
@@ -37,6 +42,20 @@ fun AppNav() {
 
     val showAddContactFab = currentRoute == Route.Contacts.route ||
             currentRoute == Route.ContactsSearch.route
+
+    LaunchedEffect(initialDialNumber, shouldAutoPlaceInitialCall) {
+        if (initialDialNumber.isBlank()) return@LaunchedEffect
+
+        if (currentRoute != Route.Dialpad.route) {
+            navController.navigate(Route.Dialpad.route) {
+                popUpTo(navController.graph.findStartDestination().id) {
+                    saveState = true
+                }
+                launchSingleTop = true
+                restoreState = true
+            }
+        }
+    }
 
     Scaffold(
         bottomBar = {
@@ -85,7 +104,12 @@ fun AppNav() {
             startDestination = Route.Dialpad.route
         ) {
             composable(Route.Dialpad.route) {
-                DialPadRoute(contentPadding = innerPadding)
+                DialPadRoute(
+                    contentPadding = innerPadding,
+                    initialNumber = initialDialNumber,
+                    shouldAutoPlaceCall = shouldAutoPlaceInitialCall,
+                    onExternalNumberHandled = onInitialDialRequestConsumed
+                )
             }
 
             composable(Route.Recents.route) {

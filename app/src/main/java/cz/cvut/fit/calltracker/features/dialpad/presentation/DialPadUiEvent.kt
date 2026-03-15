@@ -15,6 +15,11 @@ sealed interface DialPadUiEvent {
     data class ContactSuggestionClicked(val contact: ContactItem) : DialPadUiEvent
     data class SuggestionCallClicked(val contact: ContactItem) : DialPadUiEvent
 
+    data class ExternalNumberReceived(
+        val number: String,
+        val shouldAutoPlaceCall: Boolean
+    ) : DialPadUiEvent
+
     data class ContactsPermissionResult(val granted: Boolean) : DialPadUiEvent
     data class CallPermissionResult(val granted: Boolean) : DialPadUiEvent
 
