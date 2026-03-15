@@ -22,7 +22,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
-import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEffect
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEvent
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsViewModel
@@ -134,8 +133,15 @@ fun RecentsRoute(
         onBlockNumber = { number ->
             blockNumber(context, number)
         },
-        onDeleteRecent = { entry ->
-            viewModel.onEvent(RecentsUiEvent.DeleteRecentRequested(entry.id))
+        onDeleteRecentGroup = { entries ->
+            viewModel.onEvent(
+                RecentsUiEvent.DeleteRecentGroupRequested(
+                    callLogIds = entries.map { it.id }
+                )
+            )
+        },
+        onLoadMoreClick = {
+            viewModel.onEvent(RecentsUiEvent.LoadMoreClicked)
         },
         onMessageShown = { viewModel.onEvent(RecentsUiEvent.MessageShown) }
     )

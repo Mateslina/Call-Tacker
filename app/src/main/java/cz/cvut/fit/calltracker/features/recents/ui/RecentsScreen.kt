@@ -1,7 +1,6 @@
 package cz.cvut.fit.calltracker.features.recents.ui
 
 import android.provider.CallLog
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -38,11 +37,13 @@ import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneDisabled
 import androidx.compose.material.icons.filled.Voicemail
+import androidx.compose.material3.Badge
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -87,11 +88,12 @@ fun RecentsScreen(
     onCopyNumber: (String) -> Unit,
     onSendSms: (String) -> Unit,
     onBlockNumber: (String) -> Unit,
-    onDeleteRecent: (CallLogEntry) -> Unit,
+    onDeleteRecentGroup: (List<CallLogEntry>) -> Unit,
+    onLoadMoreClick: () -> Unit,
     onMessageShown: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedEntry by remember { mutableStateOf<CallLogEntry?>(null) }
+    var selectedGroup by remember { mutableStateOf<GroupedRecentCall?>(null) }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -155,6 +157,16 @@ fun RecentsScreen(
                                 .padding(top = 24.dp)
                         )
                     }
+
+                    if (state.canLoadMore || state.isLoadingMore) {
+                        item(key = "load_more_filtered") {
+                            LoadMoreSection(
+                                isLoadingMore = state.isLoadingMore,
+                                loadedCount = state.loadedCount,
+                                onLoadMoreClick = onLoadMoreClick
+                            )
+                        }
+                    }
                 }
 
                 else -> {
@@ -171,12 +183,22 @@ fun RecentsScreen(
 
                         items(
                             items = section.items,
-                            key = { it.id }
+                            key = { it.key }
                         ) { row ->
                             RecentCallCard(
                                 row = row,
-                                onClick = { selectedEntry = row },
-                                onCallClick = { onCallClick(row.number) }
+                                onClick = { selectedGroup = row },
+                                onCallClick = { onCallClick(row.primaryEntry.number) }
+                            )
+                        }
+                    }
+
+                    if (state.canLoadMore || state.isLoadingMore) {
+                        item(key = "load_more") {
+                            LoadMoreSection(
+                                isLoadingMore = state.isLoadingMore,
+                                loadedCount = state.loadedCount,
+                                onLoadMoreClick = onLoadMoreClick
                             )
                         }
                     }
@@ -185,37 +207,40 @@ fun RecentsScreen(
         }
     }
 
-    selectedEntry?.let { entry ->
+    selectedGroup?.let { group ->
+        val entry = group.primaryEntry
+
         RecentEntryActionsSheet(
             entry = entry,
-            onDismiss = { selectedEntry = null },
+            groupCount = group.count,
+            onDismiss = { selectedGroup = null },
             onOpenContactDetail = {
-                selectedEntry = null
+                selectedGroup = null
                 onOpenContactDetail(entry)
             },
             onCreateContact = {
-                selectedEntry = null
+                selectedGroup = null
                 onCreateContact(entry.number)
             },
             onAddToExistingContact = {
-                selectedEntry = null
+                selectedGroup = null
                 onAddToExistingContact(entry.number)
             },
             onCopyNumber = {
-                selectedEntry = null
+                selectedGroup = null
                 onCopyNumber(entry.number)
             },
             onSendSms = {
-                selectedEntry = null
+                selectedGroup = null
                 onSendSms(entry.number)
             },
             onBlockNumber = {
-                selectedEntry = null
+                selectedGroup = null
                 onBlockNumber(entry.number)
             },
             onDeleteRecent = {
-                selectedEntry = null
-                onDeleteRecent(entry)
+                selectedGroup = null
+                onDeleteRecentGroup(group.entries)
             }
         )
     }
@@ -411,10 +436,65 @@ private fun SelectedFilterPill(
     }
 }
 
+@Composable
+private fun LoadMoreSection(
+    isLoadingMore: Boolean,
+    loadedCount: Int,
+    onLoadMoreClick: () -> Unit
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(24.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Text(
+                text = "Loaded $loadedCount recent calls",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            if (isLoadingMore) {
+                CircularProgressIndicator()
+            } else {
+                FilledTonalButton(
+                    onClick = onLoadMoreClick
+                ) {
+                    Text("Load more")
+                }
+            }
+        }
+    }
+}
+
 private data class RecentSection(
     val title: String,
-    val items: List<CallLogEntry>
+    val items: List<GroupedRecentCall>
 )
+
+private data class GroupedRecentCall(
+    val primaryEntry: CallLogEntry,
+    val entries: List<CallLogEntry>
+) {
+    val key: String =
+        buildString {
+            append(primaryEntry.id)
+            append("_")
+            append(primaryEntry.number)
+            append("_")
+            append(primaryEntry.type)
+            append("_")
+            append(entries.size)
+        }
+
+    val count: Int = entries.size
+    val totalDurationSeconds: Long = entries.sumOf { it.durationSeconds }
+}
 
 private enum class RecentCallKind {
     NORMAL,
@@ -425,11 +505,12 @@ private enum class RecentCallKind {
 
 @Composable
 private fun RecentCallCard(
-    row: CallLogEntry,
+    row: GroupedRecentCall,
     onClick: () -> Unit,
     onCallClick: () -> Unit
 ) {
-    val meta = recentCallMeta(row.type)
+    val entry = row.primaryEntry
+    val meta = recentCallMeta(entry.type)
 
     ElevatedCard(
         modifier = Modifier
@@ -472,17 +553,29 @@ private fun RecentCallCard(
             Column(
                 modifier = Modifier.weight(1f)
             ) {
-                Text(
-                    text = row.displayName ?: row.number.ifBlank { "Unknown number" },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-
-                if (!row.displayName.isNullOrBlank()) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Text(
-                        text = row.number,
+                        text = entry.displayName ?: entry.number.ifBlank { "Unknown number" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+
+                    if (row.count > 1) {
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Badge {
+                            Text(text = row.count.toString())
+                        }
+                    }
+                }
+
+                if (!entry.displayName.isNullOrBlank()) {
+                    Text(
+                        text = entry.number,
                         style = MaterialTheme.typography.bodyMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
@@ -513,14 +606,21 @@ private fun RecentCallCard(
                     )
 
                     Text(
-                        text = durationLabel(row.type, row.durationSeconds),
+                        text = durationLabel(
+                            type = entry.type,
+                            durationSeconds = if (row.count > 1) row.totalDurationSeconds else entry.durationSeconds,
+                            count = row.count
+                        ),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
                 Text(
-                    text = formatRecentDate(row.dateMillis),
+                    text = formatRecentDate(
+                        dateMillis = entry.dateMillis,
+                        sectionTitle = sectionTitleForDate(entry.dateMillis)
+                    ),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(top = 4.dp)
@@ -538,7 +638,7 @@ private fun RecentCallCard(
             ) {
                 Icon(
                     imageVector = Icons.Default.Phone,
-                    contentDescription = "Call ${row.number}"
+                    contentDescription = "Call ${entry.number}"
                 )
             }
         }
@@ -549,6 +649,7 @@ private fun RecentCallCard(
 @Composable
 private fun RecentEntryActionsSheet(
     entry: CallLogEntry,
+    groupCount: Int,
     onDismiss: () -> Unit,
     onOpenContactDetail: () -> Unit,
     onCreateContact: () -> Unit,
@@ -581,6 +682,15 @@ private fun RecentEntryActionsSheet(
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.padding(horizontal = 20.dp)
+                )
+            }
+
+            if (groupCount > 1) {
+                Text(
+                    text = "$groupCount calls in this group",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
                 )
             }
 
@@ -626,7 +736,7 @@ private fun RecentEntryActionsSheet(
 
             RecentActionItem(
                 icon = Icons.Default.Delete,
-                title = "Delete from recents",
+                title = if (groupCount > 1) "Delete group from recents" else "Delete from recents",
                 onClick = onDeleteRecent
             )
         }
@@ -687,11 +797,80 @@ private fun buildRecentSections(items: List<CallLogEntry>): List<RecentSection> 
     }
 
     val sections = ArrayList<RecentSection>(3)
-    if (todayItems.isNotEmpty()) sections.add(RecentSection("Today", todayItems))
-    if (yesterdayItems.isNotEmpty()) sections.add(RecentSection("Yesterday", yesterdayItems))
-    if (earlierItems.isNotEmpty()) sections.add(RecentSection("Earlier", earlierItems))
+
+    if (todayItems.isNotEmpty()) {
+        sections.add(
+            RecentSection(
+                title = "Today",
+                items = groupAdjacentRecentCalls(todayItems)
+            )
+        )
+    }
+
+    if (yesterdayItems.isNotEmpty()) {
+        sections.add(
+            RecentSection(
+                title = "Yesterday",
+                items = groupAdjacentRecentCalls(yesterdayItems)
+            )
+        )
+    }
+
+    if (earlierItems.isNotEmpty()) {
+        sections.add(
+            RecentSection(
+                title = "Earlier",
+                items = groupAdjacentRecentCalls(earlierItems)
+            )
+        )
+    }
+
     return sections
 }
+
+private fun groupAdjacentRecentCalls(items: List<CallLogEntry>): List<GroupedRecentCall> {
+    if (items.isEmpty()) return emptyList()
+
+    val grouped = ArrayList<GroupedRecentCall>()
+    var currentGroup = mutableListOf(items.first())
+
+    for (index in 1 until items.size) {
+        val previous = currentGroup.last()
+        val current = items[index]
+
+        if (shouldGroupRecents(previous, current)) {
+            currentGroup.add(current)
+        } else {
+            grouped.add(
+                GroupedRecentCall(
+                    primaryEntry = currentGroup.first(),
+                    entries = currentGroup.toList()
+                )
+            )
+            currentGroup = mutableListOf(current)
+        }
+    }
+
+    grouped.add(
+        GroupedRecentCall(
+            primaryEntry = currentGroup.first(),
+            entries = currentGroup.toList()
+        )
+    )
+
+    return grouped
+}
+
+private fun shouldGroupRecents(
+    first: CallLogEntry,
+    second: CallLogEntry
+): Boolean {
+    return normalizePhoneNumber(first.number) == normalizePhoneNumber(second.number) &&
+            first.type == second.type
+}
+
+private fun normalizePhoneNumber(number: String): String =
+    number.filter { it.isDigit() || it == '+' }
 
 private fun recentCallMeta(type: Int): RecentCallMeta =
     when (type) {
@@ -744,18 +923,64 @@ private fun recentCallMeta(type: Int): RecentCallMeta =
         )
     }
 
-private fun durationLabel(type: Int, durationSeconds: Long): String {
+private fun durationLabel(
+    type: Int,
+    durationSeconds: Long,
+    count: Int
+): String {
     return when (type) {
-        CallLog.Calls.MISSED_TYPE -> "Not answered"
-        CallLog.Calls.REJECTED_TYPE -> "Declined"
-        CallLog.Calls.BLOCKED_TYPE -> "Blocked by system"
-        else -> "Duration ${formatDuration(durationSeconds)}"
+        CallLog.Calls.MISSED_TYPE -> {
+            if (count > 1) "$count missed calls" else "Not answered"
+        }
+
+        CallLog.Calls.REJECTED_TYPE -> {
+            if (count > 1) "$count declined calls" else "Declined"
+        }
+
+        CallLog.Calls.BLOCKED_TYPE -> {
+            if (count > 1) "$count blocked calls" else "Blocked by system"
+        }
+
+        else -> {
+            val prefix = if (count > 1) "Total " else "Duration "
+            prefix + formatDuration(durationSeconds)
+        }
     }
 }
 
-private fun formatRecentDate(dateMillis: Long): String {
-    val formatter = SimpleDateFormat("d MMM yyyy, HH:mm", Locale.getDefault())
-    return formatter.format(Date(dateMillis))
+private fun sectionTitleForDate(dateMillis: Long): String {
+    val now = Calendar.getInstance()
+    val todayYear = now.get(Calendar.YEAR)
+    val todayDay = now.get(Calendar.DAY_OF_YEAR)
+
+    val yesterday = Calendar.getInstance().apply {
+        add(Calendar.DAY_OF_YEAR, -1)
+    }
+    val yesterdayYear = yesterday.get(Calendar.YEAR)
+    val yesterdayDay = yesterday.get(Calendar.DAY_OF_YEAR)
+
+    val cal = Calendar.getInstance().apply { timeInMillis = dateMillis }
+    val year = cal.get(Calendar.YEAR)
+    val day = cal.get(Calendar.DAY_OF_YEAR)
+
+    return when {
+        year == todayYear && day == todayDay -> "Today"
+        year == yesterdayYear && day == yesterdayDay -> "Yesterday"
+        else -> "Earlier"
+    }
+}
+
+private fun formatRecentDate(
+    dateMillis: Long,
+    sectionTitle: String
+): String {
+    val date = Date(dateMillis)
+
+    return when (sectionTitle) {
+        "Today" -> SimpleDateFormat("HH:mm", Locale.getDefault()).format(date)
+        "Yesterday" -> "Yesterday"
+        else -> SimpleDateFormat("d MMM", Locale.getDefault()).format(date)
+    }
 }
 
 private fun formatDuration(durationSeconds: Long): String {

@@ -2,6 +2,7 @@ package cz.cvut.fit.calltracker.features.contacts.ui
 
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -259,6 +260,7 @@ private fun ContactRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .clickable(onClick = onClick)
             .padding(vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
@@ -295,14 +297,6 @@ private fun ContactRow(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        IconButton(onClick = onClick) {
-            Icon(
-                imageVector = Icons.Default.ArrowBack,
-                contentDescription = "Open contact",
-                modifier = Modifier.size(0.dp)
             )
         }
     }

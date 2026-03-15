@@ -27,6 +27,10 @@ class RecentsViewModel @Inject constructor(
     private val placeCallWithAccount: PlaceCallWithAccount
 ) : ViewModel() {
 
+    companion object {
+        private const val PAGE_SIZE = 50
+    }
+
     private val _state = MutableStateFlow(RecentsUiState())
     val state: StateFlow<RecentsUiState> = _state
 
@@ -35,8 +39,9 @@ class RecentsViewModel @Inject constructor(
 
     private var pendingCallNumber: String? = null
     private var pendingOpenContactNumber: String? = null
-    private var pendingDeleteCallLogId: String? = null
+    private var pendingDeleteCallLogIds: List<String> = emptyList()
     private var hasLoadedOnce = false
+    private var currentLimit = PAGE_SIZE
 
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
@@ -79,11 +84,15 @@ class RecentsViewModel @Inject constructor(
                 }
             }
 
-            is RecentsUiEvent.DeleteRecentRequested -> {
-                val callLogId = event.callLogId.trim()
-                if (callLogId.isBlank()) return
+            is RecentsUiEvent.DeleteRecentGroupRequested -> {
+                val ids = event.callLogIds
+                    .map { it.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
 
-                pendingDeleteCallLogId = callLogId
+                if (ids.isEmpty()) return
+
+                pendingDeleteCallLogIds = ids
 
                 viewModelScope.launch {
                     _effects.send(
@@ -92,13 +101,20 @@ class RecentsViewModel @Inject constructor(
                 }
             }
 
+            RecentsUiEvent.LoadMoreClicked -> {
+                if (_state.value.isLoading || _state.value.isLoadingMore || !_state.value.canLoadMore) {
+                    return
+                }
+                load(limit = currentLimit + PAGE_SIZE, isLoadMore = true)
+            }
+
             is RecentsUiEvent.FilterSelected -> {
                 _state.update { it.copy(selectedFilter = event.filter) }
             }
 
             is RecentsUiEvent.ReadCallLogPermissionResult -> {
                 if (event.granted) {
-                    load()
+                    load(limit = PAGE_SIZE, isLoadMore = false)
                 } else {
                     _state.update { it.copy(message = "READ_CALL_LOG denied") }
                 }
@@ -151,12 +167,12 @@ class RecentsViewModel @Inject constructor(
 
             is RecentsUiEvent.WriteCallLogPermissionResult -> {
                 if (!event.granted) {
-                    pendingDeleteCallLogId = null
+                    pendingDeleteCallLogIds = emptyList()
                     _state.update { it.copy(message = "WRITE_CALL_LOG denied") }
                     return
                 }
 
-                deletePendingRecent()
+                deletePendingRecents()
             }
 
             RecentsUiEvent.SimPickerDismissed -> {
@@ -223,55 +239,82 @@ class RecentsViewModel @Inject constructor(
         }
     }
 
-    private fun deletePendingRecent() {
+    private fun deletePendingRecents() {
         viewModelScope.launch {
-            val callLogId = pendingDeleteCallLogId
-            pendingDeleteCallLogId = null
+            val callLogIds = pendingDeleteCallLogIds
+            pendingDeleteCallLogIds = emptyList()
 
-            if (callLogId.isNullOrBlank()) {
-                _state.update { it.copy(message = "Recent entry not found") }
+            if (callLogIds.isEmpty()) {
+                _state.update { it.copy(message = "Recent entries not found") }
                 return@launch
             }
 
             try {
-                val deleted = deleteRecentCall(callLogId)
+                var deletedCount = 0
 
-                if (deleted) {
-                    _state.update {
-                        it.copy(
-                            items = it.items.filterNot { entry -> entry.id == callLogId },
-                            message = "Recent entry deleted"
+                callLogIds.forEach { callLogId ->
+                    val deleted = deleteRecentCall(callLogId)
+                    if (deleted) {
+                        deletedCount++
+                    }
+                }
+
+                if (deletedCount > 0) {
+                    _state.update { current ->
+                        val updatedItems = current.items.filterNot { entry -> entry.id in callLogIds.toSet() }
+                        current.copy(
+                            items = updatedItems,
+                            loadedCount = updatedItems.size,
+                            message = if (deletedCount > 1) {
+                                "Recent group deleted"
+                            } else {
+                                "Recent entry deleted"
+                            }
                         )
                     }
                 } else {
-                    _state.update { it.copy(message = "Failed to delete recent entry") }
+                    _state.update { it.copy(message = "Failed to delete recent entries") }
                 }
             } catch (_: Exception) {
-                _state.update { it.copy(message = "Failed to delete recent entry") }
+                _state.update { it.copy(message = "Failed to delete recent entries") }
             }
         }
     }
 
-    private fun load(limit: Int = 50) {
-        if (_state.value.isLoading) return
+    private fun load(limit: Int, isLoadMore: Boolean) {
+        if (_state.value.isLoading || _state.value.isLoadingMore) return
 
         viewModelScope.launch {
-            _state.update { it.copy(isLoading = true, message = null) }
+            if (isLoadMore) {
+                _state.update { it.copy(isLoadingMore = true, message = null) }
+            } else {
+                _state.update { it.copy(isLoading = true, message = null) }
+            }
 
             try {
                 val data = getRecentCalls(limit)
                 hasLoadedOnce = true
+                currentLimit = limit
+
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        items = data
+                        isLoadingMore = false,
+                        items = data,
+                        loadedCount = data.size,
+                        canLoadMore = data.size >= limit
                     )
                 }
             } catch (_: Exception) {
                 _state.update {
                     it.copy(
                         isLoading = false,
-                        message = "Failed to load recents"
+                        isLoadingMore = false,
+                        message = if (isLoadMore) {
+                            "Failed to load more recents"
+                        } else {
+                            "Failed to load recents"
+                        }
                     )
                 }
             }

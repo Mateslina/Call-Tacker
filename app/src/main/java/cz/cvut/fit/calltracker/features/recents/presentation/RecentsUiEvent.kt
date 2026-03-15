@@ -12,7 +12,8 @@ sealed interface RecentsUiEvent {
 
     data class CallClicked(val number: String) : RecentsUiEvent
     data class OpenContactDetailRequested(val number: String) : RecentsUiEvent
-    data class DeleteRecentRequested(val callLogId: String) : RecentsUiEvent
+    data class DeleteRecentGroupRequested(val callLogIds: List<String>) : RecentsUiEvent
+    data object LoadMoreClicked : RecentsUiEvent
 
     data class FilterSelected(val filter: RecentsFilter) : RecentsUiEvent
     data object MessageShown : RecentsUiEvent
