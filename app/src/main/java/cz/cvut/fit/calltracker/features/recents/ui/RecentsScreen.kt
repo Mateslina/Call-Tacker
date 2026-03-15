@@ -22,13 +22,19 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Block
 import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CallMade
 import androidx.compose.material.icons.filled.CallMissed
 import androidx.compose.material.icons.filled.CallReceived
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Message
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PhoneDisabled
 import androidx.compose.material.icons.filled.Voicemail
@@ -36,10 +42,13 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -72,9 +81,17 @@ fun RecentsScreen(
     state: RecentsUiState,
     onCallClick: (String) -> Unit,
     onFilterSelected: (RecentsFilter) -> Unit,
+    onOpenContactDetail: (CallLogEntry) -> Unit,
+    onCreateContact: (String) -> Unit,
+    onAddToExistingContact: (String) -> Unit,
+    onCopyNumber: (String) -> Unit,
+    onSendSms: (String) -> Unit,
+    onBlockNumber: (String) -> Unit,
+    onDeleteRecent: (CallLogEntry) -> Unit,
     onMessageShown: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
+    var selectedEntry by remember { mutableStateOf<CallLogEntry?>(null) }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -154,10 +171,11 @@ fun RecentsScreen(
 
                         items(
                             items = section.items,
-                            key = { it.key }
+                            key = { it.id }
                         ) { row ->
                             RecentCallCard(
                                 row = row,
+                                onClick = { selectedEntry = row },
                                 onCallClick = { onCallClick(row.number) }
                             )
                         }
@@ -165,6 +183,41 @@ fun RecentsScreen(
                 }
             }
         }
+    }
+
+    selectedEntry?.let { entry ->
+        RecentEntryActionsSheet(
+            entry = entry,
+            onDismiss = { selectedEntry = null },
+            onOpenContactDetail = {
+                selectedEntry = null
+                onOpenContactDetail(entry)
+            },
+            onCreateContact = {
+                selectedEntry = null
+                onCreateContact(entry.number)
+            },
+            onAddToExistingContact = {
+                selectedEntry = null
+                onAddToExistingContact(entry.number)
+            },
+            onCopyNumber = {
+                selectedEntry = null
+                onCopyNumber(entry.number)
+            },
+            onSendSms = {
+                selectedEntry = null
+                onSendSms(entry.number)
+            },
+            onBlockNumber = {
+                selectedEntry = null
+                onBlockNumber(entry.number)
+            },
+            onDeleteRecent = {
+                selectedEntry = null
+                onDeleteRecent(entry)
+            }
+        )
     }
 }
 
@@ -360,16 +413,7 @@ private fun SelectedFilterPill(
 
 private data class RecentSection(
     val title: String,
-    val items: List<RecentCallRow>
-)
-
-private data class RecentCallRow(
-    val key: String,
-    val number: String,
-    val displayName: String?,
-    val type: Int,
-    val dateMillis: Long,
-    val durationSeconds: Long
+    val items: List<CallLogEntry>
 )
 
 private enum class RecentCallKind {
@@ -381,7 +425,8 @@ private enum class RecentCallKind {
 
 @Composable
 private fun RecentCallCard(
-    row: RecentCallRow,
+    row: CallLogEntry,
+    onClick: () -> Unit,
     onCallClick: () -> Unit
 ) {
     val meta = recentCallMeta(row.type)
@@ -389,7 +434,7 @@ private fun RecentCallCard(
     ElevatedCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onCallClick),
+            .clickable(onClick = onClick),
         shape = RoundedCornerShape(24.dp)
     ) {
         Row(
@@ -500,6 +545,114 @@ private fun RecentCallCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun RecentEntryActionsSheet(
+    entry: CallLogEntry,
+    onDismiss: () -> Unit,
+    onOpenContactDetail: () -> Unit,
+    onCreateContact: () -> Unit,
+    onAddToExistingContact: () -> Unit,
+    onCopyNumber: () -> Unit,
+    onSendSms: () -> Unit,
+    onBlockNumber: () -> Unit,
+    onDeleteRecent: () -> Unit
+) {
+    val hasKnownContact = !entry.displayName.isNullOrBlank()
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(bottom = 16.dp)
+        ) {
+            Text(
+                text = entry.displayName ?: entry.number.ifBlank { "Unknown number" },
+                style = MaterialTheme.typography.titleLarge,
+                fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            )
+
+            if (!entry.displayName.isNullOrBlank()) {
+                Text(
+                    text = entry.number,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 20.dp)
+                )
+            }
+
+            Spacer(modifier = Modifier.size(12.dp))
+
+            if (hasKnownContact) {
+                RecentActionItem(
+                    icon = Icons.Default.Person,
+                    title = "Open contact detail",
+                    onClick = onOpenContactDetail
+                )
+            } else {
+                RecentActionItem(
+                    icon = Icons.Default.PersonAdd,
+                    title = "Add to existing contact",
+                    onClick = onAddToExistingContact
+                )
+
+                RecentActionItem(
+                    icon = Icons.Default.PersonAdd,
+                    title = "Create new contact",
+                    onClick = onCreateContact
+                )
+            }
+
+            RecentActionItem(
+                icon = Icons.Default.ContentCopy,
+                title = "Copy number",
+                onClick = onCopyNumber
+            )
+
+            RecentActionItem(
+                icon = Icons.Default.Message,
+                title = "Send SMS",
+                onClick = onSendSms
+            )
+
+            RecentActionItem(
+                icon = Icons.Default.Block,
+                title = "Block number",
+                onClick = onBlockNumber
+            )
+
+            RecentActionItem(
+                icon = Icons.Default.Delete,
+                title = "Delete from recents",
+                onClick = onDeleteRecent
+            )
+        }
+    }
+}
+
+@Composable
+private fun RecentActionItem(
+    icon: ImageVector,
+    title: String,
+    onClick: () -> Unit
+) {
+    ListItem(
+        headlineContent = {
+            Text(title)
+        },
+        leadingContent = {
+            Icon(
+                imageVector = icon,
+                contentDescription = null
+            )
+        },
+        modifier = Modifier.clickable(onClick = onClick)
+    )
+}
+
 private data class RecentCallMeta(
     val label: String,
     val icon: ImageVector,
@@ -517,28 +670,19 @@ private fun buildRecentSections(items: List<CallLogEntry>): List<RecentSection> 
     val yesterdayYear = yesterday.get(Calendar.YEAR)
     val yesterdayDay = yesterday.get(Calendar.DAY_OF_YEAR)
 
-    val todayItems = ArrayList<RecentCallRow>()
-    val yesterdayItems = ArrayList<RecentCallRow>()
-    val earlierItems = ArrayList<RecentCallRow>()
+    val todayItems = ArrayList<CallLogEntry>()
+    val yesterdayItems = ArrayList<CallLogEntry>()
+    val earlierItems = ArrayList<CallLogEntry>()
 
     items.forEach { item ->
-        val row = RecentCallRow(
-            key = "${item.number}-${item.dateMillis}-${item.type}",
-            number = item.number,
-            displayName = item.displayName,
-            type = item.type,
-            dateMillis = item.dateMillis,
-            durationSeconds = item.durationSeconds
-        )
-
         val cal = Calendar.getInstance().apply { timeInMillis = item.dateMillis }
         val year = cal.get(Calendar.YEAR)
         val day = cal.get(Calendar.DAY_OF_YEAR)
 
         when {
-            year == todayYear && day == todayDay -> todayItems.add(row)
-            year == yesterdayYear && day == yesterdayDay -> yesterdayItems.add(row)
-            else -> earlierItems.add(row)
+            year == todayYear && day == todayDay -> todayItems.add(item)
+            year == yesterdayYear && day == yesterdayDay -> yesterdayItems.add(item)
+            else -> earlierItems.add(item)
         }
     }
 

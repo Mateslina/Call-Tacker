@@ -16,6 +16,7 @@ class AndroidCallLogDataSource @Inject constructor(
         val resolver = context.contentResolver
 
         val projection = arrayOf(
+            CallLog.Calls._ID,
             CallLog.Calls.NUMBER,
             CallLog.Calls.CACHED_NAME,
             CallLog.Calls.TYPE,
@@ -32,6 +33,7 @@ class AndroidCallLogDataSource @Inject constructor(
         ) ?: return@withContext emptyList()
 
         cursor.use { c ->
+            val idIdx = c.getColumnIndexOrThrow(CallLog.Calls._ID)
             val numberIdx = c.getColumnIndexOrThrow(CallLog.Calls.NUMBER)
             val cachedNameIdx = c.getColumnIndexOrThrow(CallLog.Calls.CACHED_NAME)
             val typeIdx = c.getColumnIndexOrThrow(CallLog.Calls.TYPE)
@@ -46,6 +48,7 @@ class AndroidCallLogDataSource @Inject constructor(
 
                 result.add(
                     CallLogEntry(
+                        id = c.getLong(idIdx).toString(),
                         number = number,
                         displayName = cachedName.ifBlank { null },
                         type = c.getInt(typeIdx),
@@ -57,5 +60,17 @@ class AndroidCallLogDataSource @Inject constructor(
 
             result
         }
+    }
+
+    suspend fun deleteCallById(callLogId: String): Boolean = withContext(Dispatchers.IO) {
+        if (callLogId.isBlank()) return@withContext false
+
+        val rowsDeleted = context.contentResolver.delete(
+            CallLog.Calls.CONTENT_URI,
+            "${CallLog.Calls._ID} = ?",
+            arrayOf(callLogId)
+        )
+
+        rowsDeleted > 0
     }
 }

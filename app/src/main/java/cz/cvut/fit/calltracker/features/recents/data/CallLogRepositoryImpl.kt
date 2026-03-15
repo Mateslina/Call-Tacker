@@ -45,4 +45,18 @@ class CallLogRepositoryImpl @Inject constructor(
 
         return fresh
     }
+
+    override suspend fun deleteRecentCall(callLogId: String): Boolean {
+        val deleted = ds.deleteCallById(callLogId)
+
+        if (deleted) {
+            cacheMutex.withLock {
+                cachedItems = cachedItems.filterNot { it.id == callLogId }
+                cachedLimit = cachedItems.size
+                cachedAtMillis = System.currentTimeMillis()
+            }
+        }
+
+        return deleted
+    }
 }

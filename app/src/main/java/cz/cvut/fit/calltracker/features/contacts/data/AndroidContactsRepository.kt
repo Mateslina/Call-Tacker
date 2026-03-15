@@ -76,6 +76,23 @@ class AndroidContactsRepository @Inject constructor(
             ?.toContactItem()
     }
 
+    override suspend fun getByPhoneNumber(phoneNumber: String): ContactItem? {
+        ensureLoaded()
+
+        val normalizedTarget = normalizePhone(phoneNumber)
+        if (normalizedTarget.isBlank()) return null
+
+        return cachedContacts
+            .asSequence()
+            .firstOrNull { contact ->
+                val candidate = contact.normalizedNumber
+                candidate == normalizedTarget ||
+                        candidate.endsWith(normalizedTarget) ||
+                        normalizedTarget.endsWith(candidate)
+            }
+            ?.toContactItem()
+    }
+
     override suspend fun invalidateCache() {
         cachedContacts = emptyList()
         cacheLoaded = false

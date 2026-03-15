@@ -89,7 +89,12 @@ fun AppNav() {
             }
 
             composable(Route.Recents.route) {
-                RecentsRoute(contentPadding = innerPadding)
+                RecentsRoute(
+                    contentPadding = innerPadding,
+                    onOpenContactDetail = { lookupKey ->
+                        navController.navigate(Route.ContactDetail.create(lookupKey))
+                    }
+                )
             }
 
             composable(Route.Contacts.route) {
@@ -121,9 +126,9 @@ fun AppNav() {
                         type = NavType.StringType
                     }
                 )
-            ) { backStackEntry ->
+            ) { entry ->
                 val lookupKey =
-                    backStackEntry.arguments?.getString(Route.ContactDetail.ARG_LOOKUP_KEY).orEmpty()
+                    entry.arguments?.getString(Route.ContactDetail.ARG_LOOKUP_KEY).orEmpty()
 
                 ContactDetailRoute(
                     contentPadding = innerPadding,
