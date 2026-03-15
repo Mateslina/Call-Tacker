@@ -120,10 +120,21 @@ class CallSessionManagerImpl @Inject constructor(
 
         val incomingCallId = selectIncomingCallId(callItems)
         val primaryCallId = selectPrimaryCallId(callItems)
+
+        val acceptedIncomingCallId = when {
+            previous.incomingCallId != null &&
+                    incomingCallId == null &&
+                    callItems.any { it.id == previous.incomingCallId } ->
+                previous.incomingCallId
+
+            else -> null
+        }
+
         val selectedCallId = when {
+            acceptedIncomingCallId != null -> acceptedIncomingCallId
+            incomingCallId != null -> incomingCallId
             previous.selectedCallId != null && callItems.any { it.id == previous.selectedCallId } ->
                 previous.selectedCallId
-            incomingCallId != null -> incomingCallId
             primaryCallId != null -> primaryCallId
             else -> null
         }

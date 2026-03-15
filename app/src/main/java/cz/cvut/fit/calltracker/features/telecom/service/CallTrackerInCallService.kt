@@ -122,6 +122,15 @@ class CallTrackerInCallService : InCallService() {
     }
 
     private fun showIncomingUi() {
+        val ongoingVisible = OngoingCallActivity.isVisibleInForeground()
+
+        if (ongoingVisible) {
+            hasLaunchedIncomingScreen = false
+            hasLaunchedOngoingScreen = true
+            callNotification.showIncoming(CallNotification.IncomingStyle.HEADS_UP)
+            return
+        }
+
         callNotification.cancelOngoing()
 
         val shouldShowFullScreen =
@@ -157,6 +166,12 @@ class CallTrackerInCallService : InCallService() {
     private fun showOngoingUi() {
         callNotification.cancelIncoming()
         callNotification.showOngoing()
+
+        if (OngoingCallActivity.isVisibleInForeground()) {
+            hasLaunchedOngoingScreen = true
+            hasLaunchedIncomingScreen = false
+            return
+        }
 
         if (hasLaunchedOngoingScreen) return
 

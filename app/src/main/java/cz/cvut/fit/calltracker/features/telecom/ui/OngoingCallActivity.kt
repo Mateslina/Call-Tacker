@@ -11,6 +11,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -78,11 +79,31 @@ import javax.inject.Inject
 @AndroidEntryPoint
 class OngoingCallActivity : ComponentActivity() {
 
-    companion object
+    companion object {
+        @Volatile
+        private var visibleInForeground: Boolean = false
+
+        fun isVisibleInForeground(): Boolean = visibleInForeground
+    }
 
     @Inject lateinit var callSessionManager: CallSessionManager
     @Inject lateinit var callController: CallController
     @Inject lateinit var callAudioController: CallAudioController
+
+    override fun onStart() {
+        super.onStart()
+        visibleInForeground = true
+    }
+
+    override fun onStop() {
+        visibleInForeground = false
+        super.onStop()
+    }
+
+    override fun onDestroy() {
+        visibleInForeground = false
+        super.onDestroy()
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -92,8 +113,8 @@ class OngoingCallActivity : ComponentActivity() {
         setContent {
             val state by callSessionManager.state.collectAsState()
 
-            LaunchedEffect(state.calls, state.status, state.incomingCallId) {
-                if (!state.hasCall || state.incomingCall != null || state.status == CallStatus.Disconnected) {
+            LaunchedEffect(state.hasCall) {
+                if (!state.hasCall) {
                     this@OngoingCallActivity.finish()
                 }
             }
@@ -107,12 +128,22 @@ class OngoingCallActivity : ComponentActivity() {
                     onSelectCall = { callId ->
                         callSessionManager.selectCall(callId)
                     },
+                    onSwitchToCall = { call ->
+                        callSessionManager.selectCall(call.id)
+
+                        if (state.calls.size == 2 && call.isOnHold) {
+                            callController.unhold(call.id)
+                        }
+                    },
                     onHangUp = {
                         callController.disconnect()
                     },
                     onToggleHold = {
-                        if (state.isOnHold) {
-                            callController.unhold()
+                        val displayCall =
+                            state.selectedCall ?: state.primaryCall ?: state.calls.firstOrNull()
+
+                        if (displayCall?.isOnHold == true) {
+                            callController.unhold(displayCall.id)
                         } else {
                             callController.hold()
                         }
@@ -143,7 +174,7 @@ class OngoingCallActivity : ComponentActivity() {
                         val current = state.enteredDigits
                         if (current.isNotEmpty()) {
                             callSessionManager.clearEnteredDigits()
-                            current.dropLast(1).forEach { callSessionManager.appendDtmfDigit(it) }
+                            current.dropLast(1).forEach(callSessionManager::appendDtmfDigit)
                         }
                     },
                     onClearDigits = {
@@ -168,10 +199,12 @@ class OngoingCallActivity : ComponentActivity() {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OngoingCallScreen(
     state: CallUiState,
     onSelectCall: (String) -> Unit,
+    onSwitchToCall: (CallItemUiState) -> Unit,
     onHangUp: () -> Unit,
     onToggleHold: () -> Unit,
     onToggleKeypad: () -> Unit,
@@ -184,11 +217,13 @@ private fun OngoingCallScreen(
     onMerge: () -> Unit,
     onRouteSelected: (AudioRouteOption) -> Unit
 ) {
-    val primary = state.primaryCall
+    val displayCall = state.selectedCall ?: state.primaryCall ?: state.calls.firstOrNull()
+    val visibleSecondaryCalls = state.calls.filter { it.id != displayCall?.id }
+    val holdButtonEnabled = (displayCall?.isOnHold == true) || state.canHold
 
     if (state.isKeypadVisible) {
         FullscreenKeypadScreen(
-            call = primary,
+            call = displayCall,
             enteredDigits = state.enteredDigits,
             onCloseKeypad = onToggleKeypad,
             onBackspaceDigit = onBackspaceDigit,
@@ -202,7 +237,7 @@ private fun OngoingCallScreen(
 
     var audioMenuExpanded by remember { mutableStateOf(false) }
 
-    Box(
+    Column(
         modifier = Modifier
             .fillMaxSize()
             .background(
@@ -217,120 +252,237 @@ private fun OngoingCallScreen(
             .navigationBarsPadding()
             .padding(horizontal = 20.dp, vertical = 18.dp)
     ) {
-        Column(
-            modifier = Modifier.fillMaxSize()
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .weight(1f),
+            contentAlignment = Alignment.Center
         ) {
-            Spacer(modifier = Modifier.height(10.dp))
-
-            if (primary != null) {
+            if (displayCall != null) {
                 CallerHeroSection(
-                    call = primary,
-                    connectedAtElapsedRealtime = state.connectedAtElapsedRealtime
+                    call = displayCall,
+                    connectedAtElapsedRealtime = displayCall.connectedAtElapsedRealtime
                 )
             } else {
                 EmptyPrimaryCallCard()
             }
+        }
 
-            if (state.secondaryCalls.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(18.dp))
+        if (visibleSecondaryCalls.isNotEmpty()) {
+            CallSwitchPanel(
+                calls = visibleSecondaryCalls,
+                selectedCallId = state.selectedCallId,
+                autoSwitchOnClick = state.calls.size == 2,
+                onSelectCall = onSelectCall,
+                onSwitchToCall = onSwitchToCall
+            )
 
-                Text(
-                    text = "Other calls",
-                    color = Color(0xFFB8B8B8),
-                    style = MaterialTheme.typography.labelLarge
+            Spacer(modifier = Modifier.height(18.dp))
+        }
+
+        FlowRow(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
+        ) {
+            ActionCircleButton(
+                icon = Icons.Default.Mic,
+                activeIcon = Icons.Default.MicOff,
+                label = if (state.isMuted) "Muted" else "Mute",
+                active = state.isMuted,
+                onClick = onToggleMute
+            )
+
+            Box {
+                ActionCircleButton(
+                    icon = audioRouteIcon(state.currentAudioRoute?.type),
+                    label = state.audioRouteLabel,
+                    active = state.currentAudioRoute?.type == AudioRouteType.SPEAKER ||
+                            state.currentAudioRoute?.type == AudioRouteType.BLUETOOTH,
+                    onClick = { audioMenuExpanded = true }
                 )
 
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                DropdownMenu(
+                    expanded = audioMenuExpanded,
+                    onDismissRequest = { audioMenuExpanded = false }
                 ) {
-                    state.secondaryCalls.forEach { call ->
-                        SecondaryCallChip(
-                            call = call,
-                            isSelected = call.id == state.selectedCallId,
-                            onClick = { onSelectCall(call.id) }
+                    state.availableAudioRoutes.forEach { route ->
+                        DropdownMenuItem(
+                            text = { Text(route.label) },
+                            onClick = {
+                                onRouteSelected(route)
+                                audioMenuExpanded = false
+                            }
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.weight(1f))
+            ActionCircleButton(
+                icon = Icons.Default.Dialpad,
+                label = "Keypad",
+                onClick = onToggleKeypad
+            )
 
-            FlowRow(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(14.dp, Alignment.CenterHorizontally),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ActionCircleButton(
+                icon = if (displayCall?.isOnHold == true) {
+                    Icons.Default.PlayCircle
+                } else {
+                    Icons.Default.PauseCircle
+                },
+                label = if (displayCall?.isOnHold == true) "Resume" else "Hold",
+                active = displayCall?.isOnHold == true,
+                enabled = holdButtonEnabled,
+                onClick = onToggleHold
+            )
+
+            if (state.canSwap) {
+                ActionCircleButton(
+                    icon = Icons.Default.SwapCalls,
+                    label = "Swap",
+                    onClick = onSwap
+                )
+            }
+
+            if (state.canMerge) {
+                ActionCircleButton(
+                    icon = Icons.Default.Merge,
+                    label = "Merge",
+                    onClick = onMerge
+                )
+            }
+        }
+
+        Spacer(modifier = Modifier.height(26.dp))
+
+        HangUpButton(onClick = onHangUp)
+    }
+}
+
+@Composable
+private fun CallSwitchPanel(
+    calls: List<CallItemUiState>,
+    selectedCallId: String?,
+    autoSwitchOnClick: Boolean,
+    onSelectCall: (String) -> Unit,
+    onSwitchToCall: (CallItemUiState) -> Unit
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Text(
+            text = if (calls.size == 1) "Other call" else "Other calls",
+            color = Color(0xFFB8B8B8),
+            style = MaterialTheme.typography.labelLarge
+        )
+
+        Spacer(modifier = Modifier.height(10.dp))
+
+        if (calls.size == 1) {
+            val call = calls.first()
+            WideCallSwitchCard(
+                call = call,
+                isSelected = call.id == selectedCallId,
+                onClick = {
+                    if (autoSwitchOnClick) onSwitchToCall(call) else onSelectCall(call.id)
+                }
+            )
+        } else {
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                ActionCircleButton(
-                    icon = Icons.Default.Mic,
-                    activeIcon = Icons.Default.MicOff,
-                    label = if (state.isMuted) "Muted" else "Mute",
-                    active = state.isMuted,
-                    onClick = onToggleMute
-                )
-
-                Box {
-                    ActionCircleButton(
-                        icon = audioRouteIcon(state.currentAudioRoute?.type),
-                        label = state.audioRouteLabel,
-                        active = state.currentAudioRoute?.type == AudioRouteType.SPEAKER ||
-                                state.currentAudioRoute?.type == AudioRouteType.BLUETOOTH,
-                        onClick = { audioMenuExpanded = true }
-                    )
-
-                    DropdownMenu(
-                        expanded = audioMenuExpanded,
-                        onDismissRequest = { audioMenuExpanded = false }
-                    ) {
-                        state.availableAudioRoutes.forEach { route ->
-                            DropdownMenuItem(
-                                text = { Text(route.label) },
-                                onClick = {
-                                    onRouteSelected(route)
-                                    audioMenuExpanded = false
-                                }
-                            )
-                        }
-                    }
-                }
-
-                ActionCircleButton(
-                    icon = Icons.Default.Dialpad,
-                    label = "Keypad",
-                    active = false,
-                    onClick = onToggleKeypad
-                )
-
-                ActionCircleButton(
-                    icon = if (state.isOnHold) Icons.Default.PlayCircle else Icons.Default.PauseCircle,
-                    label = if (state.isOnHold) "Resume" else "Hold",
-                    active = state.isOnHold,
-                    enabled = state.canHold,
-                    onClick = onToggleHold
-                )
-
-                if (state.canSwap) {
-                    ActionCircleButton(
-                        icon = Icons.Default.SwapCalls,
-                        label = "Swap",
-                        onClick = onSwap
-                    )
-                }
-
-                if (state.canMerge) {
-                    ActionCircleButton(
-                        icon = Icons.Default.Merge,
-                        label = "Merge",
-                        onClick = onMerge
+                calls.forEach { call ->
+                    WideCallSwitchCard(
+                        call = call,
+                        isSelected = call.id == selectedCallId,
+                        onClick = {
+                            if (autoSwitchOnClick) onSwitchToCall(call) else onSelectCall(call.id)
+                        },
+                        modifier = Modifier.width(220.dp)
                     )
                 }
             }
+        }
+    }
+}
 
-            Spacer(modifier = Modifier.height(26.dp))
+@Composable
+private fun WideCallSwitchCard(
+    call: CallItemUiState,
+    isSelected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val background = if (isSelected) Color(0xFF2A2A2A) else Color(0xFF171717)
+    val badge = when {
+        isSelected -> "Selected"
+        call.isOnHold -> "Tap to switch"
+        else -> "Tap to view"
+    }
 
-            HangUpButton(onClick = onHangUp)
+    Surface(
+        modifier = modifier.fillMaxWidth(),
+        color = background,
+        shape = RoundedCornerShape(22.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(onClick = onClick)
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .background(
+                        color = if (isSelected) Color(0xFF9ED0FF) else Color(0xFF2C2C2C),
+                        shape = CircleShape
+                    ),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = initialsFromTitle(call.title),
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+
+            Spacer(modifier = Modifier.width(14.dp))
+
+            Column(
+                modifier = Modifier.weight(1f)
+            ) {
+                Text(
+                    text = call.title,
+                    color = Color.White,
+                    style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+
+                val secondary = call.subtitle ?: call.number.orEmpty()
+                if (secondary.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = secondary,
+                        color = Color(0xFFBDBDBD),
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Text(
+                    text = if (call.isOnHold) "On hold • $badge" else "${call.statusLabel} • $badge",
+                    color = if (call.isOnHold) Color(0xFFFFD166) else Color(0xFF9ED0FF),
+                    style = MaterialTheme.typography.labelLarge
+                )
+            }
         }
     }
 }
@@ -658,54 +810,6 @@ private fun EmptyPrimaryCallCard() {
             text = "No active call",
             color = Color.White,
             style = MaterialTheme.typography.titleLarge
-        )
-    }
-}
-
-@Composable
-private fun SecondaryCallChip(
-    call: CallItemUiState,
-    isSelected: Boolean,
-    onClick: () -> Unit
-) {
-    val background = if (isSelected) Color(0xFF2A2A2A) else Color(0xFF171717)
-    val accent = if (isSelected) Color(0xFF9ED0FF) else Color(0xFFE6E6E6)
-
-    Column(
-        modifier = Modifier
-            .width(168.dp)
-            .background(
-                color = background,
-                shape = RoundedCornerShape(22.dp)
-            )
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
-    ) {
-        Text(
-            text = call.title,
-            color = Color.White,
-            style = MaterialTheme.typography.titleMedium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-
-        if (!call.subtitle.isNullOrBlank()) {
-            Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = call.subtitle!!,
-                color = Color(0xFFBDBDBD),
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-
-        Spacer(modifier = Modifier.height(6.dp))
-
-        Text(
-            text = if (isSelected) "Selected" else call.statusLabel,
-            color = accent,
-            style = MaterialTheme.typography.labelLarge
         )
     }
 }
