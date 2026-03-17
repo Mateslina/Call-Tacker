@@ -1,8 +1,9 @@
 package cz.cvut.fit.calltracker.features.dialpad.presentation
 
-import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.access.AppAccessManager
+import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
 import cz.cvut.fit.calltracker.core.calling.domain.usecase.PlaceCallWithAccount
 import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
@@ -22,7 +23,8 @@ import kotlinx.coroutines.launch
 class DialPadViewModel @Inject constructor(
     private val prepareCall: PrepareCall,
     private val placeCallWithAccount: PlaceCallWithAccount,
-    private val getContacts: GetContacts
+    private val getContacts: GetContacts,
+    private val accessManager: AppAccessManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(DialPadUiState())
@@ -37,10 +39,14 @@ class DialPadViewModel @Inject constructor(
     fun onEvent(event: DialPadUiEvent) {
         when (event) {
             DialPadUiEvent.ScreenOpened -> {
-                viewModelScope.launch {
-                    _effects.send(
-                        DialPadUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
-                    )
+                val access = accessManager.getState()
+                _state.update { it.copy(hasContactsPermission = access.hasReadContacts) }
+
+                if (access.hasReadContacts) {
+                    loadContacts()
+                } else {
+                    allContacts = emptyList()
+                    _state.update { it.copy(suggestions = emptyList()) }
                 }
             }
 
@@ -73,10 +79,11 @@ class DialPadViewModel @Inject constructor(
 
                 pendingCallNumber = number
 
-                viewModelScope.launch {
-                    _effects.send(
-                        DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
-                    )
+                val access = accessManager.getState()
+                if (access.hasCallPhone) {
+                    onEvent(DialPadUiEvent.CallPermissionResult(true))
+                } else {
+                    requestPermission(AppPermission.CallPhone)
                 }
             }
 
@@ -96,10 +103,11 @@ class DialPadViewModel @Inject constructor(
                     it.copy(enteredNumber = event.contact.phoneNumber)
                 }
 
-                viewModelScope.launch {
-                    _effects.send(
-                        DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
-                    )
+                val access = accessManager.getState()
+                if (access.hasCallPhone) {
+                    onEvent(DialPadUiEvent.CallPermissionResult(true))
+                } else {
+                    requestPermission(AppPermission.CallPhone)
                 }
             }
 
@@ -118,10 +126,11 @@ class DialPadViewModel @Inject constructor(
                 if (event.shouldAutoPlaceCall) {
                     pendingCallNumber = sanitizedNumber
 
-                    viewModelScope.launch {
-                        _effects.send(
-                            DialPadUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
-                        )
+                    val access = accessManager.getState()
+                    if (access.hasCallPhone) {
+                        onEvent(DialPadUiEvent.CallPermissionResult(true))
+                    } else {
+                        requestPermission(AppPermission.CallPhone)
                     }
                 }
             }
@@ -132,6 +141,7 @@ class DialPadViewModel @Inject constructor(
                 if (event.granted) {
                     loadContacts()
                 } else {
+                    allContacts = emptyList()
                     _state.update { it.copy(suggestions = emptyList()) }
                 }
             }
@@ -203,6 +213,12 @@ class DialPadViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    private fun requestPermission(permission: AppPermission) {
+        viewModelScope.launch {
+            _effects.send(DialPadUiEffect.RequestPermission(permission))
         }
     }
 
@@ -288,45 +304,39 @@ class DialPadViewModel @Inject constructor(
         return null
     }
 
+    private fun normalizePhone(value: String): String {
+        return value.filter { it.isDigit() || it == '+' }
+    }
+
     private fun normalizeName(value: String): String {
-        val normalized = Normalizer.normalize(value, Normalizer.Form.NFD)
-        return normalized
-            .replace("\\p{M}+".toRegex(), "")
-            .lowercase()
-            .replace("[^a-z ]".toRegex(), " ")
+        return Normalizer.normalize(value.lowercase().trim(), Normalizer.Form.NFD)
+            .replace("\\p{InCombiningDiacriticalMarks}+".toRegex(), "")
+            .replace("[^a-z0-9 ]".toRegex(), " ")
             .replace("\\s+".toRegex(), " ")
             .trim()
     }
 
-    private fun normalizePhone(value: String): String {
-        return value.filter { it.isDigit() }
-    }
-
     private fun toT9Digits(value: String): String {
-        val builder = StringBuilder()
-
-        value.forEach { char ->
+        return value.mapNotNull { char ->
             when (char) {
-                in 'a'..'c' -> builder.append('2')
-                in 'd'..'f' -> builder.append('3')
-                in 'g'..'i' -> builder.append('4')
-                in 'j'..'l' -> builder.append('5')
-                in 'm'..'o' -> builder.append('6')
-                in 'p'..'s' -> builder.append('7')
-                in 't'..'v' -> builder.append('8')
-                in 'w'..'z' -> builder.append('9')
+                in 'a'..'c' -> '2'
+                in 'd'..'f' -> '3'
+                in 'g'..'i' -> '4'
+                in 'j'..'l' -> '5'
+                in 'm'..'o' -> '6'
+                in 'p'..'s' -> '7'
+                in 't'..'v' -> '8'
+                in 'w'..'z' -> '9'
+                in '0'..'9' -> char
+                else -> null
             }
-        }
-
-        return builder.toString()
+        }.joinToString("")
     }
 
-    private fun sanitizeExternalNumber(value: String): String {
-        return value
+    private fun sanitizeExternalNumber(number: String): String {
+        return number
             .trim()
-            .filter { char ->
-                char.isDigit() || char == '+' || char == '*' || char == '#' || char == ',' || char == ';'
-            }
+            .filter { it.isDigit() || it == '+' || it == '*' || it == '#' }
     }
 
     private data class ScoredContact(

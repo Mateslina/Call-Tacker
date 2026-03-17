@@ -8,6 +8,8 @@ data class RecentsUiState(
     val isLoadingMore: Boolean = false,
     val canLoadMore: Boolean = false,
     val loadedCount: Int = 0,
+    val hasReadCallLogPermission: Boolean = false,
+    val isDefaultDialer: Boolean = false,
     val items: List<CallLogEntry> = emptyList(),
     val selectedFilter: RecentsFilter = RecentsFilter.ALL,
     val message: String? = null,
@@ -16,4 +18,7 @@ data class RecentsUiState(
 ) {
     val filteredItems: List<CallLogEntry>
         get() = items.filter { selectedFilter.matches(it.type) }
+
+    val canShowRecentsContent: Boolean
+        get() = hasReadCallLogPermission && isDefaultDialer
 }

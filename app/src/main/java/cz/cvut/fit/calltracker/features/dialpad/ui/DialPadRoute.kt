@@ -1,20 +1,14 @@
 package cz.cvut.fit.calltracker.features.dialpad.ui
 
-import android.Manifest
-import android.content.pm.PackageManager
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
+import cz.cvut.fit.calltracker.core.access.AppPermission
+import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
 import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
 import cz.cvut.fit.calltracker.features.dialpad.presentation.DialPadUiEffect
 import cz.cvut.fit.calltracker.features.dialpad.presentation.DialPadUiEvent
@@ -29,22 +23,26 @@ fun DialPadRoute(
     viewModel: DialPadViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
-    val context = LocalContext.current
+    val accessViewModel: AppAccessViewModel = hiltViewModel()
 
-    var requestedPermission by remember { mutableStateOf<String?>(null) }
-
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        when (requestedPermission) {
-            Manifest.permission.READ_CONTACTS ->
+    val requester = rememberAppPermissionRequester { permission, granted ->
+        when (permission) {
+            AppPermission.ReadContacts -> {
                 viewModel.onEvent(DialPadUiEvent.ContactsPermissionResult(granted))
+            }
 
-            Manifest.permission.CALL_PHONE ->
+            AppPermission.CallPhone -> {
                 viewModel.onEvent(DialPadUiEvent.CallPermissionResult(granted))
+            }
+
+            AppPermission.WriteContacts,
+            AppPermission.ReadCallLog,
+            AppPermission.WriteCallLog,
+            AppPermission.PostNotifications,
+            AppPermission.DefaultDialerRole -> Unit
         }
 
-        requestedPermission = null
+        accessViewModel.refresh()
     }
 
     LaunchedEffect(Unit) {
@@ -67,23 +65,7 @@ fun DialPadRoute(
         viewModel.effects.collect { effect ->
             when (effect) {
                 is DialPadUiEffect.RequestPermission -> {
-                    val granted = ContextCompat.checkSelfPermission(
-                        context,
-                        effect.permission
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                    if (granted) {
-                        when (effect.permission) {
-                            Manifest.permission.READ_CONTACTS ->
-                                viewModel.onEvent(DialPadUiEvent.ContactsPermissionResult(true))
-
-                            Manifest.permission.CALL_PHONE ->
-                                viewModel.onEvent(DialPadUiEvent.CallPermissionResult(true))
-                        }
-                    } else {
-                        requestedPermission = effect.permission
-                        permissionLauncher.launch(effect.permission)
-                    }
+                    requester.request(effect.permission)
                 }
             }
         }

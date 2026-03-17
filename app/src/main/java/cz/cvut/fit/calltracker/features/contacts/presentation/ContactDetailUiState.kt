@@ -9,5 +9,6 @@ data class ContactDetailUiState(
     val contact: ContactItem? = null,
     val message: String? = null,
     val showSimPicker: Boolean = false,
-    val simOptions: List<CallAccountItem> = emptyList()
+    val simOptions: List<CallAccountItem> = emptyList(),
+    val showDeletePermissionGate: Boolean = false
 )

@@ -13,6 +13,8 @@ sealed interface ContactDetailUiEvent {
 
     data object DeleteClicked : ContactDetailUiEvent
     data class WriteContactsPermissionResult(val granted: Boolean) : ContactDetailUiEvent
+    data object DeletePermissionGateDismissed : ContactDetailUiEvent
+
     data object RefreshRequested : ContactDetailUiEvent
     data object MessageShown : ContactDetailUiEvent
 }

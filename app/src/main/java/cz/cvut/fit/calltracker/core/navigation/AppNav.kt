@@ -9,9 +9,15 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.platform.LocalContext
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
@@ -19,6 +25,11 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
+import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
+import cz.cvut.fit.calltracker.core.onboarding.OnboardingAction
+import cz.cvut.fit.calltracker.core.onboarding.OnboardingScreen
+import cz.cvut.fit.calltracker.core.onboarding.OnboardingViewModel
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactDetailRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactsRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactsSearchRoute
@@ -34,6 +45,54 @@ fun AppNav(
 ) {
     val navController = rememberNavController()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    val accessViewModel: AppAccessViewModel = hiltViewModel()
+    val onboardingViewModel: OnboardingViewModel = hiltViewModel()
+
+    val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
+
+    val requester = rememberAppPermissionRequester { _, _ ->
+        accessViewModel.refresh()
+        onboardingViewModel.refresh()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                accessViewModel.refresh()
+                onboardingViewModel.refresh()
+            }
+        }
+
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    if (onboardingState.showOnboarding) {
+        OnboardingScreen(
+            state = onboardingState,
+            onAction = { action ->
+                when (action) {
+                    is OnboardingAction.RequestPermission -> {
+                        requester.request(action.permission) {
+                            accessViewModel.refresh()
+                            onboardingViewModel.refresh()
+                        }
+                    }
+
+                    OnboardingAction.Continue -> {
+                        onboardingViewModel.completeOnboarding()
+                    }
+                }
+            }
+        )
+        return
+    }
+
     val backStack by navController.currentBackStackEntryAsState()
     val currentRoute = backStack?.destination?.route
 

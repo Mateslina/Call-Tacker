@@ -5,25 +5,33 @@ import android.net.Uri
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.enableEdgeToEdge
-import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.setContent
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import cz.cvut.fit.calltracker.core.navigation.AppNav
+import cz.cvut.fit.calltracker.core.onboarding.OnboardingPreferences
 import cz.cvut.fit.calltracker.core.platform.DefaultDialerManager
 import cz.cvut.fit.calltracker.core.ui.theme.CallTrackerTheme
 import dagger.hilt.android.AndroidEntryPoint
+import javax.inject.Inject
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
+    @Inject
+    lateinit var onboardingPreferences: OnboardingPreferences
+
     private var pendingDialNumber by mutableStateOf("")
     private var pendingAutoPlaceCall by mutableStateOf(false)
 
+    private var hasPromptedDefaultDialerThisForegroundSession = false
+    private var isDefaultDialerRequestInFlight = false
+
     private val defaultDialerLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
-            // no-op
+            isDefaultDialerRequestInFlight = false
         }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -42,7 +50,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
 
         applyIntent(intent)
-        maybeRequestDefaultDialer()
 
         setContent {
             CallTrackerTheme {
@@ -55,6 +62,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        maybeRequestDefaultDialer()
+    }
+
+    override fun onStop() {
+        hasPromptedDefaultDialerThisForegroundSession = false
+        super.onStop()
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
@@ -62,7 +79,15 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun maybeRequestDefaultDialer() {
+        if (!onboardingPreferences.isCompleted()) return
+        if (isDefaultDialerRequestInFlight) return
+        if (hasPromptedDefaultDialerThisForegroundSession) return
+        if (DefaultDialerManager.isAppDefaultDialer(this)) return
+
         val intent = DefaultDialerManager.createRequestIntent(this) ?: return
+
+        hasPromptedDefaultDialerThisForegroundSession = true
+        isDefaultDialerRequestInFlight = true
         defaultDialerLauncher.launch(intent)
     }
 

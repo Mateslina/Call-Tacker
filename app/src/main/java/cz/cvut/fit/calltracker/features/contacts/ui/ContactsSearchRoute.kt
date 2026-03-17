@@ -1,23 +1,24 @@
 package cz.cvut.fit.calltracker.features.contacts.ui
 
-import android.content.Context
-import android.content.Intent
-import android.content.pm.PackageManager
-import android.provider.ContactsContract
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
+import cz.cvut.fit.calltracker.core.access.AppPermission
+import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
+import cz.cvut.fit.calltracker.core.permissions.openAppSettings
+import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsUiEffect
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsUiEvent
 import cz.cvut.fit.calltracker.features.contacts.presentation.SearchContactsViewModel
@@ -32,11 +33,23 @@ fun ContactsSearchRoute(
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val accessViewModel: AppAccessViewModel = hiltViewModel()
 
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(SearchContactsUiEvent.PermissionResult(granted))
+    val requester = rememberAppPermissionRequester { permission, granted ->
+        when (permission) {
+            AppPermission.ReadContacts -> {
+                viewModel.onEvent(SearchContactsUiEvent.PermissionResult(granted))
+            }
+
+            AppPermission.WriteContacts,
+            AppPermission.ReadCallLog,
+            AppPermission.WriteCallLog,
+            AppPermission.CallPhone,
+            AppPermission.PostNotifications,
+            AppPermission.DefaultDialerRole -> Unit
+        }
+
+        accessViewModel.refresh()
     }
 
     LaunchedEffect(Unit) {
@@ -67,28 +80,34 @@ fun ContactsSearchRoute(
         viewModel.effects.collect { effect ->
             when (effect) {
                 is SearchContactsUiEffect.RequestPermission -> {
-                    val granted = ContextCompat.checkSelfPermission(
-                        context,
-                        effect.permission
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                    if (granted) {
-                        viewModel.onEvent(SearchContactsUiEvent.PermissionResult(true))
-                    } else {
-                        permissionLauncher.launch(effect.permission)
-                    }
+                    requester.request(effect.permission)
                 }
             }
         }
     }
 
-    ContactsSearchScreen(
-        contentPadding = contentPadding,
-        state = state,
-        onBack = onBack,
-        onQueryChanged = { viewModel.onEvent(SearchContactsUiEvent.QueryChanged(it)) },
-        onContactClick = onOpenDetail,
-        onAddContactClick = { openInsertContact(context) },
-        onMessageShown = { viewModel.onEvent(SearchContactsUiEvent.MessageShown) }
-    )
+    Box(modifier = Modifier.fillMaxSize()) {
+        if (!state.hasReadContactsPermission) {
+            PermissionGate(
+                title = "Contacts access required",
+                description = "Allow access to search saved contacts.",
+                onRequest = {
+                    requester.request(AppPermission.ReadContacts)
+                },
+                onOpenSettings = {
+                    openAppSettings(context)
+                }
+            )
+        } else {
+            ContactsSearchScreen(
+                contentPadding = contentPadding,
+                state = state,
+                onBack = onBack,
+                onQueryChanged = { viewModel.onEvent(SearchContactsUiEvent.QueryChanged(it)) },
+                onContactClick = onOpenDetail,
+                onAddContactClick = { openInsertContact(context) },
+                onMessageShown = { viewModel.onEvent(SearchContactsUiEvent.MessageShown) }
+            )
+        }
+    }
 }

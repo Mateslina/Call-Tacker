@@ -1,8 +1,8 @@
 package cz.cvut.fit.calltracker.features.contacts.presentation
 
-import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.access.AppAccessManager
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.InvalidateContactsCache
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.ObserveContactsChanges
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.SearchContacts
@@ -22,7 +22,8 @@ import kotlinx.coroutines.launch
 class SearchContactsViewModel @Inject constructor(
     private val searchContacts: SearchContacts,
     private val invalidateContactsCache: InvalidateContactsCache,
-    observeContactsChanges: ObserveContactsChanges
+    observeContactsChanges: ObserveContactsChanges,
+    private val accessManager: AppAccessManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(SearchContactsUiState())
@@ -30,16 +31,15 @@ class SearchContactsViewModel @Inject constructor(
 
     private val _effects = Channel<SearchContactsUiEffect>(Channel.BUFFERED)
     val effects = _effects.receiveAsFlow()
-
     private var searchJob: Job? = null
-    private var hasRequestedPermission = false
 
     init {
         viewModelScope.launch {
             observeContactsChanges()
                 .drop(1)
                 .collect {
-                    if (_state.value.hasReadContactsPermission && _state.value.query.isNotBlank()) {
+                    val access = accessManager.getState()
+                    if (access.canSearchContacts && _state.value.query.isNotBlank()) {
                         search(_state.value.query)
                     }
                 }
@@ -49,35 +49,40 @@ class SearchContactsViewModel @Inject constructor(
     fun onEvent(event: SearchContactsUiEvent) {
         when (event) {
             SearchContactsUiEvent.ScreenOpened -> {
-                if (hasRequestedPermission) return
-                hasRequestedPermission = true
+                if (accessManager.getState().canSearchContacts) {
+                    searchJob?.cancel()
+                    _state.update {
+                        it.copy(
+                            hasReadContactsPermission = true,
+                            isLoading = false,
+                            message = null
+                        )
+                    }
 
-                viewModelScope.launch {
-                    _effects.send(
-                        SearchContactsUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
-                    )
+                    if (_state.value.query.isNotBlank()) {
+                        search(_state.value.query)
+                    }
+                } else {
+                    clearForMissingPermission()
                 }
             }
 
             is SearchContactsUiEvent.PermissionResult -> {
                 if (!event.granted) {
-                    searchJob?.cancel()
-                    _state.update {
-                        it.copy(
-                            hasReadContactsPermission = false,
-                            isLoading = false,
-                            items = emptyList(),
-                            message = "Contacts permission denied"
-                        )
-                    }
+                    clearForMissingPermission(message = "Contacts permission denied")
                 } else {
                     searchJob?.cancel()
                     _state.update {
                         it.copy(
                             hasReadContactsPermission = true,
                             isLoading = false,
-                            items = emptyList()
+                            items = emptyList(),
+                            message = null
                         )
+                    }
+
+                    if (_state.value.query.isNotBlank()) {
+                        search(_state.value.query)
                     }
                 }
             }
@@ -91,17 +96,34 @@ class SearchContactsViewModel @Inject constructor(
             }
 
             SearchContactsUiEvent.RefreshRequested -> {
-                if (_state.value.hasReadContactsPermission) {
-                    viewModelScope.launch {
-                        invalidateContactsCache()
-                        search(_state.value.query)
-                    }
+                if (!accessManager.getState().canSearchContacts) {
+                    clearForMissingPermission()
+                    return
+                }
+
+                _state.update { it.copy(hasReadContactsPermission = true) }
+
+                viewModelScope.launch {
+                    invalidateContactsCache()
+                    search(_state.value.query)
                 }
             }
 
             SearchContactsUiEvent.MessageShown -> {
                 _state.update { it.copy(message = null) }
             }
+        }
+    }
+
+    private fun clearForMissingPermission(message: String? = null) {
+        searchJob?.cancel()
+        _state.update {
+            it.copy(
+                hasReadContactsPermission = false,
+                isLoading = false,
+                items = emptyList(),
+                message = message
+            )
         }
     }
 

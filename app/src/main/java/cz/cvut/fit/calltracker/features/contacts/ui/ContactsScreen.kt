@@ -20,14 +20,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.PersonOff
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarOutline
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -96,10 +94,6 @@ fun ContactsScreen(
             Spacer(modifier = Modifier.size(16.dp))
 
             when {
-                !state.hasReadContactsPermission -> {
-                    PermissionState()
-                }
-
                 state.isLoading && state.items.isEmpty() -> {
                     LoadingState()
                 }
@@ -155,40 +149,6 @@ private fun FakeSearchBar(
                 disabledLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant
             )
         )
-    }
-}
-
-@Composable
-private fun PermissionState() {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Default.Contacts,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-
-            Text(
-                text = "Contacts permission required",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
-
-            Text(
-                text = "Allow contacts access to see your saved people here.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            FilledTonalButton(onClick = {}) {
-                Text("Grant permission from popup")
-            }
-        }
     }
 }
 

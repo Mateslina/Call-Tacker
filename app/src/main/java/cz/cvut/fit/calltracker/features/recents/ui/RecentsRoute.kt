@@ -1,27 +1,34 @@
 package cz.cvut.fit.calltracker.features.recents.ui
 
-import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.BlockedNumberContract
 import android.provider.ContactsContract
 import android.widget.Toast
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
+import cz.cvut.fit.calltracker.core.access.AppPermission
+import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
 import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
+import cz.cvut.fit.calltracker.core.permissions.openAppSettings
+import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEffect
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEvent
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsViewModel
@@ -34,29 +41,53 @@ fun RecentsRoute(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val accessViewModel: AppAccessViewModel = hiltViewModel()
 
-    val readCallLogPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(RecentsUiEvent.ReadCallLogPermissionResult(granted))
+    val requester = rememberAppPermissionRequester { permission, granted ->
+        when (permission) {
+            AppPermission.ReadCallLog -> {
+                viewModel.onEvent(RecentsUiEvent.ReadCallLogPermissionResult(granted))
+            }
+
+            AppPermission.ReadContacts -> {
+                viewModel.onEvent(RecentsUiEvent.ReadContactsPermissionResult(granted))
+            }
+
+            AppPermission.CallPhone -> {
+                viewModel.onEvent(RecentsUiEvent.CallPermissionResult(granted))
+            }
+
+            AppPermission.WriteCallLog -> {
+                viewModel.onEvent(RecentsUiEvent.WriteCallLogPermissionResult(granted))
+            }
+
+            AppPermission.WriteContacts,
+            AppPermission.PostNotifications,
+            AppPermission.DefaultDialerRole -> Unit
+        }
+
+        accessViewModel.refresh()
     }
 
-    val readContactsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(RecentsUiEvent.ReadContactsPermissionResult(granted))
-    }
+    DisposableEffect(lifecycleOwner) {
+        var skipInitialResume = true
 
-    val callPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(RecentsUiEvent.CallPermissionResult(granted))
-    }
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (skipInitialResume) {
+                    skipInitialResume = false
+                } else {
+                    viewModel.onEvent(RecentsUiEvent.ScreenOpened)
+                }
+            }
+        }
 
-    val writeCallLogPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(RecentsUiEvent.WriteCallLogPermissionResult(granted))
+        lifecycleOwner.lifecycle.addObserver(observer)
+
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
     }
 
     LaunchedEffect(Unit) {
@@ -67,40 +98,7 @@ fun RecentsRoute(
         viewModel.effects.collect { effect ->
             when (effect) {
                 is RecentsUiEffect.RequestPermission -> {
-                    val granted = ContextCompat.checkSelfPermission(
-                        context,
-                        effect.permission
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                    if (granted) {
-                        when (effect.permission) {
-                            Manifest.permission.READ_CALL_LOG ->
-                                viewModel.onEvent(RecentsUiEvent.ReadCallLogPermissionResult(true))
-
-                            Manifest.permission.READ_CONTACTS ->
-                                viewModel.onEvent(RecentsUiEvent.ReadContactsPermissionResult(true))
-
-                            Manifest.permission.CALL_PHONE ->
-                                viewModel.onEvent(RecentsUiEvent.CallPermissionResult(true))
-
-                            Manifest.permission.WRITE_CALL_LOG ->
-                                viewModel.onEvent(RecentsUiEvent.WriteCallLogPermissionResult(true))
-                        }
-                    } else {
-                        when (effect.permission) {
-                            Manifest.permission.READ_CALL_LOG ->
-                                readCallLogPermissionLauncher.launch(Manifest.permission.READ_CALL_LOG)
-
-                            Manifest.permission.READ_CONTACTS ->
-                                readContactsPermissionLauncher.launch(Manifest.permission.READ_CONTACTS)
-
-                            Manifest.permission.CALL_PHONE ->
-                                callPermissionLauncher.launch(Manifest.permission.CALL_PHONE)
-
-                            Manifest.permission.WRITE_CALL_LOG ->
-                                writeCallLogPermissionLauncher.launch(Manifest.permission.WRITE_CALL_LOG)
-                        }
-                    }
+                    requester.request(effect.permission)
                 }
 
                 is RecentsUiEffect.OpenContactDetail -> {
@@ -110,41 +108,73 @@ fun RecentsRoute(
         }
     }
 
-    RecentsScreen(
-        contentPadding = contentPadding,
-        state = state,
-        onCallClick = { viewModel.onEvent(RecentsUiEvent.CallClicked(it)) },
-        onFilterSelected = { viewModel.onEvent(RecentsUiEvent.FilterSelected(it)) },
-        onOpenContactDetail = { entry ->
-            viewModel.onEvent(RecentsUiEvent.OpenContactDetailRequested(entry.number))
-        },
-        onCreateContact = { number ->
-            openCreateContact(context, number)
-        },
-        onAddToExistingContact = { number ->
-            openAddToExistingContact(context, number)
-        },
-        onCopyNumber = { number ->
-            copyNumber(context, number)
-        },
-        onSendSms = { number ->
-            openSms(context, number)
-        },
-        onBlockNumber = { number ->
-            blockNumber(context, number)
-        },
-        onDeleteRecentGroup = { entries ->
-            viewModel.onEvent(
-                RecentsUiEvent.DeleteRecentGroupRequested(
-                    callLogIds = entries.map { it.id }
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            !state.isDefaultDialer -> {
+                PermissionGate(
+                    title = "Default dialer required",
+                    description = "Recents are available only when this app is set as the default dialer.",
+                    onRequest = {
+                        requester.request(AppPermission.DefaultDialerRole)
+                    },
+                    onOpenSettings = {
+                        openAppSettings(context)
+                    }
                 )
-            )
-        },
-        onLoadMoreClick = {
-            viewModel.onEvent(RecentsUiEvent.LoadMoreClicked)
-        },
-        onMessageShown = { viewModel.onEvent(RecentsUiEvent.MessageShown) }
-    )
+            }
+
+            !state.hasReadCallLogPermission -> {
+                PermissionGate(
+                    title = "Call history access required",
+                    description = "Allow access to show recent calls.",
+                    onRequest = {
+                        requester.request(AppPermission.ReadCallLog)
+                    },
+                    onOpenSettings = {
+                        openAppSettings(context)
+                    }
+                )
+            }
+
+            else -> {
+                RecentsScreen(
+                    contentPadding = contentPadding,
+                    state = state,
+                    onCallClick = { viewModel.onEvent(RecentsUiEvent.CallClicked(it)) },
+                    onFilterSelected = { viewModel.onEvent(RecentsUiEvent.FilterSelected(it)) },
+                    onOpenContactDetail = { entry ->
+                        viewModel.onEvent(RecentsUiEvent.OpenContactDetailRequested(entry.number))
+                    },
+                    onCreateContact = { number ->
+                        openCreateContact(context, number)
+                    },
+                    onAddToExistingContact = { number ->
+                        openAddToExistingContact(context, number)
+                    },
+                    onCopyNumber = { number ->
+                        copyNumber(context, number)
+                    },
+                    onSendSms = { number ->
+                        openSms(context, number)
+                    },
+                    onBlockNumber = { number ->
+                        blockNumber(context, number)
+                    },
+                    onDeleteRecentGroup = { entries ->
+                        viewModel.onEvent(
+                            RecentsUiEvent.DeleteRecentGroupRequested(
+                                callLogIds = entries.map { it.id }
+                            )
+                        )
+                    },
+                    onLoadMoreClick = {
+                        viewModel.onEvent(RecentsUiEvent.LoadMoreClicked)
+                    },
+                    onMessageShown = { viewModel.onEvent(RecentsUiEvent.MessageShown) }
+                )
+            }
+        }
+    }
 
     if (state.showSimPicker) {
         SimPickerBottomSheet(
@@ -186,7 +216,6 @@ private fun openSms(context: Context, number: String) {
 private fun copyNumber(context: Context, number: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     clipboard?.setPrimaryClip(ClipData.newPlainText("phone_number", number))
-
     Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
 }
 

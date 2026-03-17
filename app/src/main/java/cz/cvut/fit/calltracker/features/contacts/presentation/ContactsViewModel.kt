@@ -1,8 +1,8 @@
 package cz.cvut.fit.calltracker.features.contacts.presentation
 
-import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.access.AppAccessManager
 import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContacts
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.InvalidateContactsCache
@@ -10,8 +10,8 @@ import cz.cvut.fit.calltracker.features.contacts.domain.usecase.ObserveContactsC
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.ObserveFavoriteLookupKeys
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.ToggleFavoriteContact
 import dagger.hilt.android.lifecycle.HiltViewModel
-import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
+import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.drop
@@ -25,7 +25,8 @@ class ContactsViewModel @Inject constructor(
     private val invalidateContactsCache: InvalidateContactsCache,
     observeFavoriteLookupKeys: ObserveFavoriteLookupKeys,
     observeContactsChanges: ObserveContactsChanges,
-    private val toggleFavoriteContact: ToggleFavoriteContact
+    private val toggleFavoriteContact: ToggleFavoriteContact,
+    private val accessManager: AppAccessManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ContactsUiState())
@@ -36,7 +37,6 @@ class ContactsViewModel @Inject constructor(
 
     private var allContacts: List<ContactItem> = emptyList()
     private var favoriteLookupKeys: Set<String> = emptySet()
-    private var hasRequestedPermission = false
 
     init {
         viewModelScope.launch {
@@ -50,7 +50,7 @@ class ContactsViewModel @Inject constructor(
             observeContactsChanges()
                 .drop(1)
                 .collect {
-                    if (_state.value.hasReadContactsPermission) {
+                    if (accessManager.getState().canShowContacts) {
                         load(forceRefresh = false)
                     }
                 }
@@ -60,27 +60,17 @@ class ContactsViewModel @Inject constructor(
     fun onEvent(event: ContactsUiEvent) {
         when (event) {
             ContactsUiEvent.ScreenOpened -> {
-                if (hasRequestedPermission) return
-                hasRequestedPermission = true
-
-                viewModelScope.launch {
-                    _effects.send(
-                        ContactsUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
-                    )
+                if (accessManager.getState().canShowContacts) {
+                    _state.update { it.copy(hasReadContactsPermission = true) }
+                    load(forceRefresh = false)
+                } else {
+                    clearForMissingPermission()
                 }
             }
 
             is ContactsUiEvent.PermissionResult -> {
                 if (!event.granted) {
-                    allContacts = emptyList()
-                    _state.update {
-                        it.copy(
-                            hasReadContactsPermission = false,
-                            isLoading = false,
-                            items = emptyList(),
-                            message = "Contacts permission denied"
-                        )
-                    }
+                    clearForMissingPermission(message = "Contacts permission denied")
                 } else {
                     _state.update { it.copy(hasReadContactsPermission = true) }
                     load(forceRefresh = true)
@@ -88,12 +78,17 @@ class ContactsViewModel @Inject constructor(
             }
 
             ContactsUiEvent.RefreshRequested -> {
-                if (_state.value.hasReadContactsPermission) {
+                if (accessManager.getState().canShowContacts) {
+                    _state.update { it.copy(hasReadContactsPermission = true) }
                     load(forceRefresh = true)
+                } else {
+                    clearForMissingPermission()
                 }
             }
 
             is ContactsUiEvent.FavoriteClicked -> {
+                if (!_state.value.hasReadContactsPermission) return
+
                 viewModelScope.launch {
                     toggleFavoriteContact(event.lookupKey)
                 }
@@ -105,8 +100,21 @@ class ContactsViewModel @Inject constructor(
         }
     }
 
+    private fun clearForMissingPermission(message: String? = null) {
+        allContacts = emptyList()
+        _state.update {
+            it.copy(
+                hasReadContactsPermission = false,
+                isLoading = false,
+                items = emptyList(),
+                message = message
+            )
+        }
+    }
+
     private fun load(forceRefresh: Boolean) {
         if (_state.value.isLoading) return
+        if (!_state.value.hasReadContactsPermission) return
 
         viewModelScope.launch {
             _state.update { it.copy(isLoading = true, message = null) }

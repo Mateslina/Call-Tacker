@@ -2,20 +2,26 @@ package cz.cvut.fit.calltracker.features.contacts.ui
 
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
 import android.provider.ContactsContract
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
+import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
+import cz.cvut.fit.calltracker.core.access.AppPermission
+import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
 import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
+import cz.cvut.fit.calltracker.core.permissions.openAppSettings
+import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.contacts.domain.model.ContactItem
 import cz.cvut.fit.calltracker.features.contacts.presentation.ContactDetailUiEffect
 import cz.cvut.fit.calltracker.features.contacts.presentation.ContactDetailUiEvent
@@ -30,23 +36,29 @@ fun ContactDetailRoute(
 ) {
     val state by viewModel.state.collectAsState()
     val context = LocalContext.current
+    val accessViewModel: AppAccessViewModel = hiltViewModel()
 
-    val contactsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(ContactDetailUiEvent.ContactsPermissionResult(granted))
-    }
+    val requester = rememberAppPermissionRequester { permission, granted ->
+        when (permission) {
+            AppPermission.ReadContacts -> {
+                viewModel.onEvent(ContactDetailUiEvent.ContactsPermissionResult(granted))
+            }
 
-    val callPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(ContactDetailUiEvent.CallPermissionResult(granted))
-    }
+            AppPermission.CallPhone -> {
+                viewModel.onEvent(ContactDetailUiEvent.CallPermissionResult(granted))
+            }
 
-    val writeContactsPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        viewModel.onEvent(ContactDetailUiEvent.WriteContactsPermissionResult(granted))
+            AppPermission.WriteContacts -> {
+                viewModel.onEvent(ContactDetailUiEvent.WriteContactsPermissionResult(granted))
+            }
+
+            AppPermission.ReadCallLog,
+            AppPermission.WriteCallLog,
+            AppPermission.PostNotifications,
+            AppPermission.DefaultDialerRole -> Unit
+        }
+
+        accessViewModel.refresh()
     }
 
     val editContactLauncher = rememberLauncherForActivityResult(
@@ -63,34 +75,7 @@ fun ContactDetailRoute(
         viewModel.effects.collect { effect ->
             when (effect) {
                 is ContactDetailUiEffect.RequestPermission -> {
-                    val granted = ContextCompat.checkSelfPermission(
-                        context,
-                        effect.permission
-                    ) == PackageManager.PERMISSION_GRANTED
-
-                    if (granted) {
-                        when (effect.permission) {
-                            android.Manifest.permission.READ_CONTACTS ->
-                                viewModel.onEvent(ContactDetailUiEvent.ContactsPermissionResult(true))
-
-                            android.Manifest.permission.CALL_PHONE ->
-                                viewModel.onEvent(ContactDetailUiEvent.CallPermissionResult(true))
-
-                            android.Manifest.permission.WRITE_CONTACTS ->
-                                viewModel.onEvent(ContactDetailUiEvent.WriteContactsPermissionResult(true))
-                        }
-                    } else {
-                        when (effect.permission) {
-                            android.Manifest.permission.READ_CONTACTS ->
-                                contactsPermissionLauncher.launch(android.Manifest.permission.READ_CONTACTS)
-
-                            android.Manifest.permission.CALL_PHONE ->
-                                callPermissionLauncher.launch(android.Manifest.permission.CALL_PHONE)
-
-                            android.Manifest.permission.WRITE_CONTACTS ->
-                                writeContactsPermissionLauncher.launch(android.Manifest.permission.WRITE_CONTACTS)
-                        }
-                    }
+                    requester.request(effect.permission)
                 }
 
                 ContactDetailUiEffect.NavigateBackAfterDelete -> {
@@ -100,21 +85,53 @@ fun ContactDetailRoute(
         }
     }
 
-    ContactDetailScreen(
-        contentPadding = contentPadding,
-        state = state,
-        onBack = onBack,
-        onCallClick = { viewModel.onEvent(ContactDetailUiEvent.CallClicked) },
-        onEditClick = {
-            state.contact?.let { contact ->
-                buildEditContactIntent(context, contact)?.let(editContactLauncher::launch)
+    Box(modifier = Modifier.fillMaxSize()) {
+        when {
+            !state.hasReadContactsPermission -> {
+                PermissionGate(
+                    title = "Contacts access required",
+                    description = "Allow access to load contact details.",
+                    onRequest = {
+                        requester.request(AppPermission.ReadContacts)
+                    },
+                    onOpenSettings = {
+                        openAppSettings(context)
+                    }
+                )
             }
-        },
-        onDeleteClick = {
-            viewModel.onEvent(ContactDetailUiEvent.DeleteClicked)
-        },
-        onMessageShown = { viewModel.onEvent(ContactDetailUiEvent.MessageShown) }
-    )
+
+            state.showDeletePermissionGate -> {
+                PermissionGate(
+                    title = "Contacts edit access required",
+                    description = "Allow contacts edit access to delete this contact directly from the app.",
+                    onRequest = {
+                        requester.request(AppPermission.WriteContacts)
+                    },
+                    onOpenSettings = {
+                        openAppSettings(context)
+                    }
+                )
+            }
+
+            else -> {
+                ContactDetailScreen(
+                    contentPadding = contentPadding,
+                    state = state,
+                    onBack = onBack,
+                    onCallClick = { viewModel.onEvent(ContactDetailUiEvent.CallClicked) },
+                    onEditClick = {
+                        state.contact?.let { contact ->
+                            buildEditContactIntent(context, contact)?.let(editContactLauncher::launch)
+                        }
+                    },
+                    onDeleteClick = {
+                        viewModel.onEvent(ContactDetailUiEvent.DeleteClicked)
+                    },
+                    onMessageShown = { viewModel.onEvent(ContactDetailUiEvent.MessageShown) }
+                )
+            }
+        }
+    }
 
     if (state.showSimPicker) {
         SimPickerBottomSheet(

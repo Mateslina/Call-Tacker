@@ -1,8 +1,9 @@
 package cz.cvut.fit.calltracker.features.contacts.presentation
 
-import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.access.AppAccessManager
+import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
 import cz.cvut.fit.calltracker.core.calling.domain.usecase.PlaceCallWithAccount
 import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
@@ -24,7 +25,8 @@ class ContactDetailViewModel @Inject constructor(
     private val deleteContactByLookupKey: DeleteContactByLookupKey,
     private val invalidateContactsCache: InvalidateContactsCache,
     private val prepareCall: PrepareCall,
-    private val placeCallWithAccount: PlaceCallWithAccount
+    private val placeCallWithAccount: PlaceCallWithAccount,
+    private val accessManager: AppAccessManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(ContactDetailUiState())
@@ -40,10 +42,22 @@ class ContactDetailViewModel @Inject constructor(
         when (event) {
             is ContactDetailUiEvent.ScreenOpened -> {
                 currentLookupKey = event.lookupKey
-                viewModelScope.launch {
-                    _effects.send(
-                        ContactDetailUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
-                    )
+                val access = accessManager.getState()
+
+                if (access.canOpenContactDetail) {
+                    _state.update {
+                        it.copy(
+                            hasReadContactsPermission = true,
+                            showDeletePermissionGate = false
+                        )
+                    }
+                    load()
+                } else {
+                    viewModelScope.launch {
+                        _effects.send(
+                            ContactDetailUiEffect.RequestPermission(AppPermission.ReadContacts)
+                        )
+                    }
                 }
             }
 
@@ -55,11 +69,17 @@ class ContactDetailViewModel @Inject constructor(
                             hasReadContactsPermission = false,
                             isLoading = false,
                             contact = null,
-                            message = "Contacts permission denied"
+                            message = "Contacts permission denied",
+                            showDeletePermissionGate = false
                         )
                     }
                 } else {
-                    _state.update { it.copy(hasReadContactsPermission = true) }
+                    _state.update {
+                        it.copy(
+                            hasReadContactsPermission = true,
+                            showDeletePermissionGate = false
+                        )
+                    }
                     load()
                 }
             }
@@ -73,10 +93,15 @@ class ContactDetailViewModel @Inject constructor(
 
                 pendingCallNumber = number
 
-                viewModelScope.launch {
-                    _effects.send(
-                        ContactDetailUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
-                    )
+                val access = accessManager.getState()
+                if (access.canPlaceCalls) {
+                    onEvent(ContactDetailUiEvent.CallPermissionResult(true))
+                } else {
+                    viewModelScope.launch {
+                        _effects.send(
+                            ContactDetailUiEffect.RequestPermission(AppPermission.CallPhone)
+                        )
+                    }
                 }
             }
 
@@ -152,24 +177,59 @@ class ContactDetailViewModel @Inject constructor(
             }
 
             ContactDetailUiEvent.DeleteClicked -> {
-                viewModelScope.launch {
-                    _effects.send(
-                        ContactDetailUiEffect.RequestPermission(Manifest.permission.WRITE_CONTACTS)
-                    )
+                val access = accessManager.getState()
+
+                if (access.canEditContacts) {
+                    deleteCurrentContact()
+                } else {
+                    _state.update {
+                        it.copy(
+                            showDeletePermissionGate = true,
+                            message = null
+                        )
+                    }
                 }
             }
 
             is ContactDetailUiEvent.WriteContactsPermissionResult -> {
                 if (!event.granted) {
-                    _state.update { it.copy(message = "Write contacts permission denied") }
+                    _state.update {
+                        it.copy(
+                            showDeletePermissionGate = false,
+                            message = "Contacts edit permission denied"
+                        )
+                    }
                 } else {
+                    _state.update { it.copy(showDeletePermissionGate = false) }
                     deleteCurrentContact()
                 }
             }
 
+            ContactDetailUiEvent.DeletePermissionGateDismissed -> {
+                _state.update { it.copy(showDeletePermissionGate = false) }
+            }
+
             ContactDetailUiEvent.RefreshRequested -> {
-                if (_state.value.hasReadContactsPermission) {
+                val access = accessManager.getState()
+
+                if (access.canOpenContactDetail) {
+                    _state.update {
+                        it.copy(
+                            hasReadContactsPermission = true,
+                            showDeletePermissionGate = false
+                        )
+                    }
                     load()
+                } else {
+                    pendingCallNumber = null
+                    _state.update {
+                        it.copy(
+                            hasReadContactsPermission = false,
+                            isLoading = false,
+                            contact = null,
+                            showDeletePermissionGate = false
+                        )
+                    }
                 }
             }
 
@@ -211,7 +271,13 @@ class ContactDetailViewModel @Inject constructor(
                 return@launch
             }
 
-            _state.update { it.copy(isLoading = true, message = null) }
+            _state.update {
+                it.copy(
+                    isLoading = true,
+                    message = null,
+                    showDeletePermissionGate = false
+                )
+            }
 
             try {
                 val deleted = deleteContactByLookupKey(lookupKey)

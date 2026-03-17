@@ -1,8 +1,9 @@
 package cz.cvut.fit.calltracker.features.recents.presentation
 
-import android.Manifest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.access.AppAccessManager
+import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.calling.domain.model.PreparedCall
 import cz.cvut.fit.calltracker.core.calling.domain.usecase.PlaceCallWithAccount
 import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
@@ -24,7 +25,8 @@ class RecentsViewModel @Inject constructor(
     private val deleteRecentCall: DeleteRecentCall,
     private val getContactByPhoneNumber: GetContactByPhoneNumber,
     private val prepareCall: PrepareCall,
-    private val placeCallWithAccount: PlaceCallWithAccount
+    private val placeCallWithAccount: PlaceCallWithAccount,
+    private val accessManager: AppAccessManager
 ) : ViewModel() {
 
     companion object {
@@ -46,13 +48,61 @@ class RecentsViewModel @Inject constructor(
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
             RecentsUiEvent.ScreenOpened -> {
-                if (hasLoadedOnce && _state.value.items.isNotEmpty()) return
+                syncAccessFlags()
 
-                viewModelScope.launch {
-                    _effects.send(
-                        RecentsUiEffect.RequestPermission(Manifest.permission.READ_CALL_LOG)
+                val access = accessManager.getState()
+
+                when {
+                    !access.isDefaultDialer -> {
+                        clearForMissingDefaultDialer()
+                    }
+
+                    !access.hasReadCallLog -> {
+                        clearForMissingReadCallLogPermission()
+                    }
+
+                    else -> {
+                        _state.update {
+                            it.copy(
+                                hasReadCallLogPermission = true,
+                                isDefaultDialer = true
+                            )
+                        }
+
+                        if (!hasLoadedOnce || _state.value.items.isEmpty()) {
+                            load(limit = PAGE_SIZE, isLoadMore = false)
+                        }
+                    }
+                }
+            }
+
+            is RecentsUiEvent.ReadCallLogPermissionResult -> {
+                syncAccessFlags()
+
+                if (!event.granted) {
+                    clearForMissingReadCallLogPermission(
+                        message = "Call history permission denied"
+                    )
+                    return
+                }
+
+                val access = accessManager.getState()
+
+                if (!access.isDefaultDialer) {
+                    clearForMissingDefaultDialer(
+                        message = "Set the app as default dialer to use recents"
+                    )
+                    return
+                }
+
+                _state.update {
+                    it.copy(
+                        hasReadCallLogPermission = true,
+                        isDefaultDialer = true
                     )
                 }
+
+                load(limit = PAGE_SIZE, isLoadMore = false)
             }
 
             is RecentsUiEvent.CallClicked -> {
@@ -61,10 +111,10 @@ class RecentsViewModel @Inject constructor(
 
                 pendingCallNumber = number
 
-                viewModelScope.launch {
-                    _effects.send(
-                        RecentsUiEffect.RequestPermission(Manifest.permission.CALL_PHONE)
-                    )
+                if (accessManager.getState().canPlaceCalls) {
+                    onEvent(RecentsUiEvent.CallPermissionResult(true))
+                } else {
+                    requestPermission(AppPermission.CallPhone)
                 }
             }
 
@@ -77,10 +127,10 @@ class RecentsViewModel @Inject constructor(
 
                 pendingOpenContactNumber = number
 
-                viewModelScope.launch {
-                    _effects.send(
-                        RecentsUiEffect.RequestPermission(Manifest.permission.READ_CONTACTS)
-                    )
+                if (accessManager.getState().canOpenContactDetail) {
+                    onEvent(RecentsUiEvent.ReadContactsPermissionResult(true))
+                } else {
+                    requestPermission(AppPermission.ReadContacts)
                 }
             }
 
@@ -94,10 +144,10 @@ class RecentsViewModel @Inject constructor(
 
                 pendingDeleteCallLogIds = ids
 
-                viewModelScope.launch {
-                    _effects.send(
-                        RecentsUiEffect.RequestPermission(Manifest.permission.WRITE_CALL_LOG)
-                    )
+                if (accessManager.getState().canDeleteRecents) {
+                    onEvent(RecentsUiEvent.WriteCallLogPermissionResult(true))
+                } else {
+                    requestPermission(AppPermission.WriteCallLog)
                 }
             }
 
@@ -112,18 +162,10 @@ class RecentsViewModel @Inject constructor(
                 _state.update { it.copy(selectedFilter = event.filter) }
             }
 
-            is RecentsUiEvent.ReadCallLogPermissionResult -> {
-                if (event.granted) {
-                    load(limit = PAGE_SIZE, isLoadMore = false)
-                } else {
-                    _state.update { it.copy(message = "READ_CALL_LOG denied") }
-                }
-            }
-
             is RecentsUiEvent.ReadContactsPermissionResult -> {
                 if (!event.granted) {
                     pendingOpenContactNumber = null
-                    _state.update { it.copy(message = "READ_CONTACTS denied") }
+                    _state.update { it.copy(message = "Contacts permission denied") }
                     return
                 }
 
@@ -133,7 +175,7 @@ class RecentsViewModel @Inject constructor(
             is RecentsUiEvent.CallPermissionResult -> {
                 if (!event.granted) {
                     pendingCallNumber = null
-                    _state.update { it.copy(message = "CALL_PHONE denied") }
+                    _state.update { it.copy(message = "Call permission denied") }
                     return
                 }
 
@@ -143,10 +185,10 @@ class RecentsViewModel @Inject constructor(
                     return
                 }
 
-                when (val result = prepareCall(number)) {
+                when (val prepared = prepareCall(number)) {
                     is PreparedCall.Ready -> {
                         pendingCallNumber = null
-                        placeCallWithAccount(number, result.accountHandle)
+                        placeCallWithAccount(number, prepared.accountHandle)
                     }
 
                     PreparedCall.Emergency -> {
@@ -158,7 +200,7 @@ class RecentsViewModel @Inject constructor(
                         _state.update {
                             it.copy(
                                 showSimPicker = true,
-                                simOptions = result.options
+                                simOptions = prepared.options
                             )
                         }
                     }
@@ -168,7 +210,7 @@ class RecentsViewModel @Inject constructor(
             is RecentsUiEvent.WriteCallLogPermissionResult -> {
                 if (!event.granted) {
                     pendingDeleteCallLogIds = emptyList()
-                    _state.update { it.copy(message = "WRITE_CALL_LOG denied") }
+                    _state.update { it.copy(message = "Delete recents permission denied") }
                     return
                 }
 
@@ -193,7 +235,8 @@ class RecentsViewModel @Inject constructor(
                     _state.update {
                         it.copy(
                             showSimPicker = false,
-                            simOptions = emptyList()
+                            simOptions = emptyList(),
+                            message = "Phone number not available"
                         )
                     }
                     return
@@ -212,6 +255,58 @@ class RecentsViewModel @Inject constructor(
             RecentsUiEvent.MessageShown -> {
                 _state.update { it.copy(message = null) }
             }
+        }
+    }
+
+    private fun requestPermission(permission: AppPermission) {
+        viewModelScope.launch {
+            _effects.send(RecentsUiEffect.RequestPermission(permission))
+        }
+    }
+
+    private fun syncAccessFlags() {
+        val access = accessManager.getState()
+        _state.update {
+            it.copy(
+                hasReadCallLogPermission = access.hasReadCallLog,
+                isDefaultDialer = access.isDefaultDialer
+            )
+        }
+    }
+
+    private fun clearForMissingDefaultDialer(message: String? = null) {
+        hasLoadedOnce = false
+        currentLimit = PAGE_SIZE
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isLoadingMore = false,
+                canLoadMore = false,
+                loadedCount = 0,
+                isDefaultDialer = false,
+                items = emptyList(),
+                message = message,
+                showSimPicker = false,
+                simOptions = emptyList()
+            )
+        }
+    }
+
+    private fun clearForMissingReadCallLogPermission(message: String? = null) {
+        hasLoadedOnce = false
+        currentLimit = PAGE_SIZE
+        _state.update {
+            it.copy(
+                isLoading = false,
+                isLoadingMore = false,
+                canLoadMore = false,
+                loadedCount = 0,
+                hasReadCallLogPermission = false,
+                items = emptyList(),
+                message = message,
+                showSimPicker = false,
+                simOptions = emptyList()
+            )
         }
     }
 
@@ -260,11 +355,14 @@ class RecentsViewModel @Inject constructor(
                 }
 
                 if (deletedCount > 0) {
+                    val idSet = callLogIds.toSet()
+
                     _state.update { current ->
-                        val updatedItems = current.items.filterNot { entry -> entry.id in callLogIds.toSet() }
+                        val updatedItems = current.items.filterNot { entry -> entry.id in idSet }
                         current.copy(
                             items = updatedItems,
                             loadedCount = updatedItems.size,
+                            canLoadMore = updatedItems.size >= currentLimit,
                             message = if (deletedCount > 1) {
                                 "Recent group deleted"
                             } else {
@@ -298,6 +396,8 @@ class RecentsViewModel @Inject constructor(
 
                 _state.update {
                     it.copy(
+                        hasReadCallLogPermission = true,
+                        isDefaultDialer = true,
                         isLoading = false,
                         isLoadingMore = false,
                         items = data,
