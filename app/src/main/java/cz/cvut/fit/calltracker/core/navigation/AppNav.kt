@@ -27,6 +27,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
+import cz.cvut.fit.calltracker.core.di.TimeTrackingEntryPoint
+import cz.cvut.fit.calltracker.core.di.TimesmithEntryPoint
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingAction
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingScreen
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingViewModel
@@ -36,6 +38,9 @@ import cz.cvut.fit.calltracker.features.contacts.ui.ContactsSearchRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.openInsertContact
 import cz.cvut.fit.calltracker.features.dialpad.ui.DialPadRoute
 import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
+import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthRoute
+import cz.cvut.fit.calltracker.features.timetracking.settings.ui.TimeTrackingSettingsRoute
+import dagger.hilt.android.EntryPointAccessors
 
 @Composable
 fun AppNav(
@@ -57,11 +62,25 @@ fun AppNav(
         onboardingViewModel.refresh()
     }
 
+    val timesmithEntryPoint = EntryPointAccessors.fromApplication(
+        context.applicationContext,
+        TimesmithEntryPoint::class.java
+    )
+    val timeTrackingEntryPoint = EntryPointAccessors.fromApplication(
+        context.applicationContext,
+        TimeTrackingEntryPoint::class.java
+    )
+
+    val repo = timesmithEntryPoint.timesmithRepository()
+
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 accessViewModel.refresh()
                 onboardingViewModel.refresh()
+
+                timeTrackingEntryPoint.callMonitorInitializer().init()
+                timeTrackingEntryPoint.callTimeTrackingInitializer().init()
             }
         }
 
@@ -69,6 +88,13 @@ fun AppNav(
 
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(onboardingState.showOnboarding) {
+        if (!onboardingState.showOnboarding) {
+            timeTrackingEntryPoint.callMonitorInitializer().init()
+            timeTrackingEntryPoint.callTimeTrackingInitializer().init()
         }
     }
 
@@ -81,6 +107,8 @@ fun AppNav(
                         requester.request(action.permission) {
                             accessViewModel.refresh()
                             onboardingViewModel.refresh()
+                            timeTrackingEntryPoint.callMonitorInitializer().init()
+                            timeTrackingEntryPoint.callTimeTrackingInitializer().init()
                         }
                     }
 
@@ -122,15 +150,20 @@ fun AppNav(
                 NavigationBar {
                     bottomNavItems.forEach { item ->
                         val selected = currentRoute == item.route.route
+
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                navController.navigate(item.route.route) {
-                                    popUpTo(navController.graph.findStartDestination().id) {
-                                        saveState = true
+                                if (item.route == Route.TimeTrackingSettings && !repo.isLoggedIn()) {
+                                    navController.navigate(Route.TimesmithAuth.route)
+                                } else {
+                                    navController.navigate(item.route.route) {
+                                        popUpTo(navController.graph.findStartDestination().id) {
+                                            saveState = true
+                                        }
+                                        launchSingleTop = true
+                                        restoreState = true
                                     }
-                                    launchSingleTop = true
-                                    restoreState = true
                                 }
                             },
                             icon = {
@@ -198,6 +231,23 @@ fun AppNav(
                     onBack = { navController.popBackStack() },
                     onOpenDetail = { lookupKey ->
                         navController.navigate(Route.ContactDetail.create(lookupKey))
+                    }
+                )
+            }
+
+            composable(Route.TimeTrackingSettings.route) {
+                TimeTrackingSettingsRoute(
+                    onBackClick = { navController.popBackStack() }
+                )
+            }
+
+            composable(Route.TimesmithAuth.route) {
+                TimesmithAuthRoute(
+                    onBackClick = { navController.popBackStack() },
+                    onLoggedIn = {
+                        navController.navigate(Route.TimeTrackingSettings.route) {
+                            popUpTo(Route.TimesmithAuth.route) { inclusive = true }
+                        }
                     }
                 )
             }
