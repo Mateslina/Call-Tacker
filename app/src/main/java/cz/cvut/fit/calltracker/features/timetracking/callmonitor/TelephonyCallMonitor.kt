@@ -40,6 +40,7 @@ class TelephonyCallMonitor @Inject constructor(
 
     private var isStarted = false
     private var lastKnownTelephonyState: Int? = null
+    private var lastKnownPhoneNumber: String? = null
 
     private val callback =
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
@@ -53,6 +54,10 @@ class TelephonyCallMonitor @Inject constructor(
     @Suppress("DEPRECATION")
     private val legacyListener = object : PhoneStateListener() {
         override fun onCallStateChanged(state: Int, phoneNumber: String?) {
+            val normalizedIncoming = phoneNumber?.takeIf { it.isNotBlank() }
+            if (!normalizedIncoming.isNullOrBlank()) {
+                lastKnownPhoneNumber = normalizedIncoming
+            }
             handleTelephonyStateChanged(state)
         }
     }
@@ -103,6 +108,9 @@ class TelephonyCallMonitor @Inject constructor(
 
         val initialState = telephonyManager.callState
         lastKnownTelephonyState = initialState
+        if (initialState == TelephonyManager.CALL_STATE_IDLE) {
+            lastKnownPhoneNumber = null
+        }
 
         _state.value = _state.value.copy(
             telephonyState = initialState,
@@ -120,9 +128,10 @@ class TelephonyCallMonitor @Inject constructor(
 
         val manager = telephonyManager
         if (manager == null) {
-            Log.w(TAG, "stop: telephonyManager is null")
+            Log.w(TAG, "stop ignored: telephonyManager is null")
             isStarted = false
             lastKnownTelephonyState = null
+            lastKnownPhoneNumber = null
             _state.value = _state.value.copy(
                 isMonitoring = false,
                 telephonyState = null,
@@ -143,6 +152,7 @@ class TelephonyCallMonitor @Inject constructor(
 
         isStarted = false
         lastKnownTelephonyState = null
+        lastKnownPhoneNumber = null
 
         _state.value = _state.value.copy(
             isMonitoring = false,
@@ -166,7 +176,7 @@ class TelephonyCallMonitor @Inject constructor(
 
         Log.d(
             TAG,
-            "Telephony state changed: previousState=$previousState, newState=$newState"
+            "Telephony state changed: previousState=$previousState, newState=$newState, lastKnownPhoneNumber=$lastKnownPhoneNumber"
         )
 
         val started =
@@ -183,11 +193,12 @@ class TelephonyCallMonitor @Inject constructor(
                 isCallOngoing = true
             )
 
-            Log.d(TAG, "Emitting CallStarted event at $now")
+            Log.d(TAG, "Emitting CallStarted event at $now with number=$lastKnownPhoneNumber")
 
             _events.tryEmit(
                 CallMonitorEvent.CallStarted(
-                    startedAtMillis = now
+                    startedAtMillis = now,
+                    number = lastKnownPhoneNumber
                 )
             )
         }
@@ -205,6 +216,8 @@ class TelephonyCallMonitor @Inject constructor(
                     endedAtMillis = now
                 )
             )
+
+            lastKnownPhoneNumber = null
         }
     }
 

@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.core.onboarding
 
+import android.Manifest
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -12,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.History
@@ -62,7 +62,7 @@ fun OnboardingScreen(
                     )
 
                     Text(
-                        text = "Finish the initial setup so the app can work as a proper dialer. You can continue even if not everything is enabled yet.",
+                        text = "Enable the permissions needed for automatic call time tracking. Default dialer is not required for this setup.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -77,31 +77,48 @@ fun OnboardingScreen(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        Text(
+                            text = "Time tracking status",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.SemiBold
+                        )
+
+                        Text(
+                            text = when {
+                                state.access.canUseEnhancedCallTimeTrackingMapping ->
+                                    "Everything needed for call tracking and contact-based mapping is enabled."
+                                state.access.canUseBasicCallTimeTracking ->
+                                    "Core call tracking is ready. Contacts access is still recommended for better matching and future mappings."
+                                else ->
+                                    "Enable call state and call history access first so the app can start and finish time entries for phone calls."
+                            },
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            }
+
+            if (!state.access.isDefaultDialer) {
+                item {
+                    ElevatedCard(
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.PhoneAndroid,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(22.dp)
+                            Text(
+                                text = "Default dialer is optional",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold
                             )
 
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = "Recommended first step",
-                                    style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-
-                                Text(
-                                    text = "On many devices, setting the app as the default dialer opens the main system flow and may unlock or request the rest of the related phone access in one place. It is also required for recents and full telecom behavior.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "You do not need default dialer role for call time tracking. It is only needed later for full telecom behavior and recents tied to the system dialer role.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
                 }
@@ -145,11 +162,9 @@ fun OnboardingScreen(
                             }
                         }
 
-                        if (!item.granted) {
+                        if (!item.granted && item.action != null) {
                             Button(
-                                onClick = {
-                                    onAction(OnboardingAction.RequestPermission(item.permission))
-                                },
+                                onClick = { onAction(item.action) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(item.buttonLabel)
@@ -194,76 +209,58 @@ private data class OnboardingItem(
     val granted: Boolean,
     val grantedLabel: String,
     val buttonLabel: String,
-    val permission: AppPermission
+    val action: OnboardingAction?
 )
 
 private fun buildItems(access: AppAccessState): List<OnboardingItem> {
     return buildList {
         add(
             OnboardingItem(
-                title = "Set as default dialer",
-                description = "Required for recents, telecom integration and the full dialer experience.",
+                title = "Allow call state",
+                description = "Required so the app can detect when a call starts and ends and create or stop the corresponding time entry.",
                 icon = Icons.Default.PhoneAndroid,
-                granted = access.isDefaultDialer,
-                grantedLabel = "Default dialer is active",
-                buttonLabel = "Set as default",
-                permission = AppPermission.DefaultDialerRole
-            )
-        )
-
-        add(
-            OnboardingItem(
-                title = "Allow contacts",
-                description = if (access.isDefaultDialer) {
-                    "Needed for contact list, search and contact details."
-                } else {
-                    "Usually worth doing after the default dialer step, because that system flow may already cover the rest on supported devices."
-                },
-                icon = Icons.Default.Contacts,
-                granted = access.hasReadContacts,
-                grantedLabel = "Contacts access granted",
-                buttonLabel = "Allow contacts",
-                permission = AppPermission.ReadContacts
+                granted = access.hasReadPhoneState,
+                grantedLabel = "Call state access granted",
+                buttonLabel = "Allow call state",
+                action = OnboardingAction.RequestRuntimePermission(
+                    Manifest.permission.READ_PHONE_STATE
+                )
             )
         )
 
         add(
             OnboardingItem(
                 title = "Allow call history",
-                description = if (access.isDefaultDialer) {
-                    "Needed for the recents tab and grouped call history."
-                } else {
-                    "Recents will not fully work until the app is also set as the default dialer."
-                },
+                description = "Required so the app can read the finished call and map the time entry to the correct phone number.",
                 icon = Icons.Default.History,
                 granted = access.hasReadCallLog,
                 grantedLabel = "Call history access granted",
                 buttonLabel = "Allow call history",
-                permission = AppPermission.ReadCallLog
+                action = OnboardingAction.RequestPermission(AppPermission.ReadCallLog)
             )
         )
 
         add(
             OnboardingItem(
-                title = "Allow calling",
-                description = "Needed to place calls directly from dialpad, contacts and recents.",
-                icon = Icons.Default.Call,
-                granted = access.hasCallPhone,
-                grantedLabel = "Calling access granted",
-                buttonLabel = "Allow calling",
-                permission = AppPermission.CallPhone
+                title = "Allow contacts",
+                description = "Recommended for more stable matching by contact and for reusing project and tag mapping on future calls.",
+                icon = Icons.Default.Contacts,
+                granted = access.hasReadContacts,
+                grantedLabel = "Contacts access granted",
+                buttonLabel = "Allow contacts",
+                action = OnboardingAction.RequestPermission(AppPermission.ReadContacts)
             )
         )
 
         add(
             OnboardingItem(
                 title = "Allow notifications",
-                description = "Recommended for call state and call-related notifications.",
+                description = "Recommended so call-related tracking feedback and foreground behavior remain visible on supported Android versions.",
                 icon = Icons.Default.Notifications,
                 granted = access.hasPostNotifications,
                 grantedLabel = "Notifications access granted",
                 buttonLabel = "Allow notifications",
-                permission = AppPermission.PostNotifications
+                action = OnboardingAction.RequestPermission(AppPermission.PostNotifications)
             )
         )
     }

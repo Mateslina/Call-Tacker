@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.core.di
 
+import android.util.Log
 import cz.cvut.fit.calltracker.core.timesmith.api.TimesmithApiDescription
 import cz.cvut.fit.calltracker.core.timesmith.auth.TimesmithAccessTokenProvider
 import dagger.Module
@@ -18,6 +19,7 @@ import retrofit2.converter.gson.GsonConverterFactory
 object TimesmithNetworkModule {
 
     private const val TIMESMITH_BASE_URL = "https://app.timesmith.app/"
+    private const val TAG = "TimesmithHttp"
 
     @Provides
     @Singleton
@@ -36,14 +38,35 @@ object TimesmithNetworkModule {
                     .build()
             }
 
-            chain.proceed(request)
+            Log.d(TAG, "➡️ REQUEST ${request.method} ${request.url}")
+            request.headers.forEach {
+                Log.d(TAG, "HEADER ${it.first}: ${it.second}")
+            }
+
+            val response = chain.proceed(request)
+
+            Log.d(TAG, "⬅️ RESPONSE ${response.code} ${response.request.url}")
+
+            response
         }
     }
 
     @Provides
     @Singleton
     fun provideTimesmithLoggingInterceptor(): HttpLoggingInterceptor {
-        return HttpLoggingInterceptor().apply {
+        return HttpLoggingInterceptor { message ->
+            // filtrujeme jen relevantní JSON a request/response
+            if (
+                message.startsWith("{") ||
+                message.startsWith("[") ||
+                message.contains("tag") ||
+                message.contains("project") ||
+                message.contains("id") ||
+                message.contains("time-entries")
+            ) {
+                Log.d(TAG, message)
+            }
+        }.apply {
             level = HttpLoggingInterceptor.Level.BODY
         }
     }

@@ -14,37 +14,86 @@ class PhoneNumberMappingStore @Inject constructor(
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
-    fun saveMapping(mapping: PhoneNumberMapping) {
-        val key = mapping.normalizedNumber
+    fun saveNumberMapping(mapping: PhoneNumberMapping) {
+        val normalizedNumber = mapping.normalizedNumber ?: return
+        saveInternal(
+            prefix = numberPrefix(normalizedNumber),
+            mapping = mapping
+        )
+    }
 
+    fun saveContactMapping(mapping: PhoneNumberMapping) {
+        val lookupKey = mapping.contactLookupKey ?: return
+        saveInternal(
+            prefix = contactPrefix(lookupKey),
+            mapping = mapping
+        )
+    }
+
+    fun getNumberMapping(normalizedNumber: String?): PhoneNumberMapping? {
+        if (normalizedNumber.isNullOrBlank()) return null
+        return readInternal(
+            prefix = numberPrefix(normalizedNumber),
+            fallbackNormalizedNumber = normalizedNumber,
+            fallbackLookupKey = null
+        )
+    }
+
+    fun getContactMapping(contactLookupKey: String?): PhoneNumberMapping? {
+        if (contactLookupKey.isNullOrBlank()) return null
+        return readInternal(
+            prefix = contactPrefix(contactLookupKey),
+            fallbackNormalizedNumber = null,
+            fallbackLookupKey = contactLookupKey
+        )
+    }
+
+    private fun saveInternal(
+        prefix: String,
+        mapping: PhoneNumberMapping
+    ) {
         prefs.edit()
-            .putString("$key.project", mapping.projectId)
-            .putString("$key.tags", mapping.tagIds.joinToString(","))
-            .putBoolean("$key.billable", mapping.billable)
+            .putString("${prefix}project", mapping.projectId)
+            .putString("${prefix}tags", mapping.tagIds.joinToString(","))
+            .putBoolean("${prefix}billable", mapping.billable)
+            .putString("${prefix}number", mapping.normalizedNumber)
+            .putString("${prefix}lookupKey", mapping.contactLookupKey)
             .apply()
     }
 
-    fun getMapping(normalizedNumber: String?): PhoneNumberMapping? {
-        if (normalizedNumber == null) return null
+    private fun readInternal(
+        prefix: String,
+        fallbackNormalizedNumber: String?,
+        fallbackLookupKey: String?
+    ): PhoneNumberMapping? {
+        val project = prefs.getString("${prefix}project", null)
+        val tagsRaw = prefs.getString("${prefix}tags", null)
+        val hasBillable = prefs.contains("${prefix}billable")
 
-        val project = prefs.getString("$normalizedNumber.project", null)
-        val tagsRaw = prefs.getString("$normalizedNumber.tags", null)
-        val billable = prefs.getBoolean("$normalizedNumber.billable", true)
+        if (project == null && tagsRaw == null && !hasBillable) {
+            return null
+        }
 
-        if (project == null && tagsRaw == null) return null
-
-        val tags = tagsRaw
+        val tagIds = tagsRaw
             ?.split(",")
             ?.filter { it.isNotBlank() }
             ?: emptyList()
 
+        val billable = prefs.getBoolean("${prefix}billable", true)
+        val storedNumber = prefs.getString("${prefix}number", null)
+        val storedLookupKey = prefs.getString("${prefix}lookupKey", null)
+
         return PhoneNumberMapping(
-            normalizedNumber = normalizedNumber,
+            normalizedNumber = storedNumber ?: fallbackNormalizedNumber,
+            contactLookupKey = storedLookupKey ?: fallbackLookupKey,
             projectId = project,
-            tagIds = tags,
+            tagIds = tagIds,
             billable = billable
         )
     }
+
+    private fun numberPrefix(normalizedNumber: String): String = "number.$normalizedNumber."
+    private fun contactPrefix(lookupKey: String): String = "contact.$lookupKey."
 
     companion object {
         private const val PREFS_NAME = "phone_number_mapping_prefs"

@@ -8,6 +8,7 @@ import cz.cvut.fit.calltracker.core.timesmith.model.StartTimesmithTimerRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithLoginRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntriesResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithUser
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
@@ -61,6 +62,24 @@ class TimesmithRepositoryImpl @Inject constructor(
         return api.getTags()
     }
 
+    override suspend fun getTimeEntries(
+        limit: Int,
+        offset: Int
+    ): TimesmithTimeEntriesResponse {
+        return api.getTimeEntries(
+            limit = limit,
+            offset = offset
+        )
+    }
+
+    override suspend fun getTimeEntry(
+        id: String
+    ): TimesmithTimeEntry {
+        val entry = api.getTimeEntry(id)
+        logEntry("getTimeEntry", entry)
+        return entry
+    }
+
     override suspend fun getCurrentTimer(): TimesmithTimeEntry? {
         return try {
             val response = api.getCurrentTimeEntry()
@@ -76,7 +95,7 @@ class TimesmithRepositoryImpl @Inject constructor(
                     if (body == null) {
                         Log.d(TAG, "getCurrentTimer: successful response with empty body")
                     } else {
-                        Log.d(TAG, "getCurrentTimer: active timer id=${body.id}")
+                        logEntry("getCurrentTimer", body)
                     }
                     body
                 }
@@ -105,15 +124,17 @@ class TimesmithRepositoryImpl @Inject constructor(
     ): TimesmithTimeEntry {
         Log.d(
             TAG,
-            "startTimer: description=${request.description}, projectId=${request.projectId}, tagIds=${request.tagIds}, billable=${request.billable}"
+            "startTimer request: description=${request.description}, projectId=${request.projectId}, tagIds=${request.tagIds}, billable=${request.billable}"
         )
-        return api.startTimer(request)
+        val entry = api.startTimer(request)
+        logEntry("startTimer response", entry)
+        return entry
     }
 
     override suspend fun stopCurrentTimer(): TimesmithTimeEntry? {
         return try {
             val stopped = api.stopTimer()
-            Log.d(TAG, "stopCurrentTimer: stopped id=${stopped.id}")
+            logEntry("stopCurrentTimer", stopped)
             stopped
         } catch (e: HttpException) {
             if (e.code() == 404) {
@@ -131,9 +152,18 @@ class TimesmithRepositoryImpl @Inject constructor(
     ): TimesmithTimeEntry {
         Log.d(
             TAG,
-            "updateTimeEntry: id=$id, description=${request.description}, projectId=${request.projectId}, tagIds=${request.tagIds}, billable=${request.billable}"
+            "updateTimeEntry request: id=$id, description=${request.description}, projectId=${request.projectId}, tagIds=${request.tagIds}, billable=${request.billable}, startTime=${request.startTime}, endTime=${request.endTime}"
         )
-        return api.updateTimeEntry(id, request)
+        val entry = api.updateTimeEntry(id, request)
+        logEntry("updateTimeEntry response", entry)
+        return entry
+    }
+
+    private fun logEntry(prefix: String, entry: TimesmithTimeEntry) {
+        Log.d(
+            TAG,
+            "$prefix: id=${entry.id}, description=${entry.description}, projectId=${entry.projectId}, rawTagIds=${entry.tagIds}, safeTagIds=${entry.safeTagIds}, billable=${entry.billable}, startTime=${entry.startTime}, endTime=${entry.endTime}, duration=${entry.duration}"
+        )
     }
 
     private companion object {

@@ -6,13 +6,18 @@ import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.core.timesmith.model.StartTimesmithTimerRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
+import cz.cvut.fit.calltracker.features.telecom.session.CallSessionManager
 import cz.cvut.fit.calltracker.features.timetracking.calllog.CallLogResolver
 import cz.cvut.fit.calltracker.features.timetracking.calllog.ResolvedCallLogEntry
 import cz.cvut.fit.calltracker.features.timetracking.callmonitor.CallMonitor
 import cz.cvut.fit.calltracker.features.timetracking.callmonitor.CallMonitorEvent
 import cz.cvut.fit.calltracker.features.timetracking.data.CallTimeTrackingStore
+import cz.cvut.fit.calltracker.features.timetracking.data.CallTimeTrackingStore.CallEntryContext
+import cz.cvut.fit.calltracker.features.timetracking.data.CallTimeTrackingStore.LastCallContext
+import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberNormalizer
 import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import cz.cvut.fit.calltracker.features.timetracking.model.ActiveCallTimeTrackingSession
+import cz.cvut.fit.calltracker.features.timetracking.model.CallAssignmentProfile
 import cz.cvut.fit.calltracker.features.timetracking.model.PausedTimerSnapshot
 import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
 import javax.inject.Inject
@@ -32,7 +37,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
     private val store: CallTimeTrackingStore,
     private val callLogResolver: CallLogResolver,
     private val matcher: PhoneNumberProjectMatcher,
-    private val settings: TimeTrackingSettings
+    private val settings: TimeTrackingSettings,
+    private val callSessionManager: CallSessionManager
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -56,7 +62,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
     }
 
     private suspend fun handleCallStarted(event: CallMonitorEvent.CallStarted) {
-        Log.d(TAG, "handleCallStarted: startedAtMillis=${event.startedAtMillis}")
+        Log.d(TAG, "handleCallStarted: startedAtMillis=${event.startedAtMillis}, number=${event.number}")
 
         if (!timesmithRepository.isLoggedIn()) {
             Log.d(TAG, "Skipping call tracking start: user not logged in to Timesmith")
@@ -78,7 +84,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
         if (currentTimer != null) {
             Log.d(
                 TAG,
-                "Existing remote timer found before call start: id=${currentTimer.id}, description=${currentTimer.description}"
+                "Existing remote timer found before call start: id=${currentTimer.id}, description=${currentTimer.description}, projectId=${currentTimer.projectId}, tagIds=${currentTimer.safeTagIds}"
             )
 
             store.savePausedTimer(
@@ -121,35 +127,28 @@ class CallTimeTrackingCoordinator @Inject constructor(
             store.clearPausedTimer()
         }
 
-        delay(750)
+        val startNumber = resolveBestStartNumber(event.number)
+        val resolvedMapping = matcher.resolveForNumber(startNumber)
 
-        val earlyCallLog = try {
-            callLogResolver.resolveLastCall(
-                afterMillis = event.startedAtMillis - 5_000
-            )
-        } catch (t: Throwable) {
-            Log.e(TAG, "Failed to resolve early call log entry", t)
-            null
-        }
+        val assignment = CallAssignmentProfile(
+            projectId = resolvedMapping?.projectId ?: settings.getDefaultProject(),
+            tagIds = (resolvedMapping?.tagIds ?: settings.getDefaultTags()).filter { it.isNotBlank() },
+            billable = resolvedMapping?.billable ?: settings.isDefaultBillable()
+        )
 
-        val mapping = matcher.resolveForNumber(earlyCallLog?.number)
-
-        val projectId = mapping?.projectId ?: settings.getDefaultProject()
-        val tagIds = (mapping?.tagIds ?: settings.getDefaultTags()).filter { it.isNotBlank() }
-        val billable = mapping?.billable ?: settings.isDefaultBillable()
-        val description = buildInitialDescription(earlyCallLog)
+        val description = buildInitialDescription(startNumber)
 
         Log.d(
             TAG,
-            "Starting remote call timer: description=$description, projectId=$projectId, tagIds=$tagIds, billable=$billable"
+            "Starting remote call timer: description=$description, projectId=${assignment.projectId}, tagIds=${assignment.tagIds}, billable=${assignment.billable}, matchedFromNumber=$startNumber"
         )
 
         val callTimer = tryStartCallTimerWithRecovery(
             request = StartTimesmithTimerRequest(
                 description = description,
-                billable = billable,
-                projectId = projectId,
-                tagIds = tagIds
+                billable = assignment.billable,
+                projectId = assignment.projectId,
+                tagIds = assignment.safeTagIds
             )
         )
 
@@ -158,14 +157,30 @@ class CallTimeTrackingCoordinator @Inject constructor(
             return
         }
 
+        val savedProjectId = callTimer.projectId ?: assignment.projectId
+        val savedTagIds = if (callTimer.safeTagIds.isNotEmpty()) {
+            callTimer.safeTagIds
+        } else {
+            assignment.safeTagIds
+        }
+        val savedBillable = callTimer.billable
+
         store.saveActiveCallSession(
             ActiveCallTimeTrackingSession(
                 timesmithEntryId = callTimer.id,
-                startedAtMillis = event.startedAtMillis
+                startedAtMillis = event.startedAtMillis,
+                projectId = savedProjectId,
+                tagIds = savedTagIds,
+                billable = savedBillable,
+                number = startNumber,
+                contactLookupKey = resolvedMapping?.contactLookupKey
             )
         )
 
-        Log.d(TAG, "Active call session saved: entryId=${callTimer.id}")
+        Log.d(
+            TAG,
+            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable"
+        )
     }
 
     private suspend fun handleCallEnded(event: CallMonitorEvent.CallEnded) {
@@ -199,6 +214,15 @@ class CallTimeTrackingCoordinator @Inject constructor(
             null
         }
 
+        val refreshedStopped = refreshStoppedEntryWithRetry(
+            entryId = stopped?.id ?: activeCallSession.timesmithEntryId
+        )
+
+        Log.d(
+            TAG,
+            "Stopped call entry state: stopResponse=${entrySummary(stopped)}, refreshed=${entrySummary(refreshedStopped)}"
+        )
+
         delay(1_000)
 
         val callLog = try {
@@ -210,12 +234,58 @@ class CallTimeTrackingCoordinator @Inject constructor(
             null
         }
 
-        if (stopped != null && callLog != null) {
-            val description = buildFinalDescription(callLog)
+        val finalNumber = callLog?.number ?: activeCallSession.number
+        val finalNormalizedNumber = PhoneNumberNormalizer.normalize(finalNumber)
+        val finalContactLookupKey = tryResolveFinalLookupKey(
+            finalNumber = finalNumber,
+            fallbackLookupKey = activeCallSession.contactLookupKey
+        )
+
+        store.saveLastCallContext(
+            LastCallContext(
+                number = finalNumber,
+                contactLookupKey = finalContactLookupKey
+            )
+        )
+
+        val finalEntryId = refreshedStopped?.id ?: stopped?.id
+        if (finalEntryId != null) {
+            store.saveCallEntryContext(
+                entryId = finalEntryId,
+                context = CallEntryContext(
+                    number = finalNumber,
+                    contactLookupKey = finalContactLookupKey
+                )
+            )
+        }
+
+        val finalProjectId = mergeProjectId(
+            remotePrimary = refreshedStopped?.projectId,
+            remoteFallback = stopped?.projectId,
+            localFallback = activeCallSession.projectId
+        )
+
+        val finalTagIds = mergeTagIds(
+            remotePrimary = refreshedStopped?.safeTagIds,
+            remoteFallback = stopped?.safeTagIds,
+            localFallback = activeCallSession.tagIds
+        )
+
+        val finalBillable = refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
+        val finalStartTime = refreshedStopped?.startTime ?: stopped?.startTime
+        val finalEndTime = refreshedStopped?.endTime ?: stopped?.endTime ?: finalStartTime
+
+        Log.d(
+            TAG,
+            "Final merged assignment: projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
+        )
+
+        if (stopped != null && finalStartTime != null && finalEndTime != null) {
+            val description = buildFinalDescription(callLog, activeCallSession.number)
 
             Log.d(
                 TAG,
-                "Updating stopped call entry: id=${stopped.id}, description=$description"
+                "Updating stopped call entry: id=${stopped.id}, description=$description, projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
             )
 
             try {
@@ -223,30 +293,46 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     id = stopped.id,
                     request = UpdateTimesmithTimeEntryRequest(
                         description = description,
-                        billable = stopped.billable,
-                        startTime = stopped.startTime,
-                        endTime = stopped.endTime ?: stopped.startTime,
-                        projectId = stopped.projectId,
-                        tagIds = stopped.safeTagIds
+                        billable = finalBillable,
+                        startTime = finalStartTime,
+                        endTime = finalEndTime,
+                        projectId = finalProjectId,
+                        tagIds = finalTagIds
                     )
                 )
 
-                matcher.saveMapping(
-                    number = callLog.number,
-                    projectId = stopped.projectId,
-                    tagIds = stopped.safeTagIds,
-                    billable = stopped.billable
+                matcher.saveMappingForContext(
+                    normalizedNumber = finalNormalizedNumber,
+                    contactLookupKey = finalContactLookupKey,
+                    projectId = finalProjectId,
+                    tagIds = finalTagIds,
+                    billable = finalBillable
                 )
 
-                Log.d(TAG, "Stopped call entry updated and mapping saved")
+                Log.d(TAG, "Stopped call entry updated and mapping saved from merged state")
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to update stopped call entry or save mapping", t)
             }
         } else {
             Log.d(
                 TAG,
-                "Skipping final update. stopped=${stopped != null}, callLog=${callLog != null}"
+                "Skipping final update. stopped=${stopped != null}, finalStartTime=$finalStartTime, finalEndTime=$finalEndTime"
             )
+
+            if (stopped != null) {
+                try {
+                    matcher.saveMappingForContext(
+                        normalizedNumber = finalNormalizedNumber,
+                        contactLookupKey = finalContactLookupKey,
+                        projectId = finalProjectId,
+                        tagIds = finalTagIds,
+                        billable = finalBillable
+                    )
+                    Log.d(TAG, "Mapping saved from merged state even without final description update")
+                } catch (t: Throwable) {
+                    Log.e(TAG, "Failed to save mapping without final description update", t)
+                }
+            }
         }
 
         val pausedTimer = store.getPausedTimer()
@@ -262,10 +348,54 @@ class CallTimeTrackingCoordinator @Inject constructor(
         Log.d(TAG, "Call tracking session cleared")
     }
 
+    private suspend fun resolveBestStartNumber(eventNumber: String?): String? {
+        eventNumber
+            ?.takeIf { it.isNotBlank() }
+            ?.let { return it }
+
+        repeat(5) { attempt ->
+            val telecomNumber =
+                callSessionManager.state.value.primaryCall?.number
+                    ?: callSessionManager.state.value.number
+
+            if (!telecomNumber.isNullOrBlank()) {
+                Log.d(TAG, "Resolved start number from telecom session on attempt=${attempt + 1}: $telecomNumber")
+                return telecomNumber
+            }
+
+            delay(150)
+        }
+
+        return null
+    }
+
+    private suspend fun refreshStoppedEntryWithRetry(entryId: String?): TimesmithTimeEntry? {
+        val safeEntryId = entryId ?: return null
+
+        var latest: TimesmithTimeEntry? = null
+
+        repeat(4) { attempt ->
+            if (attempt > 0) {
+                delay(300)
+            }
+
+            latest = try {
+                timesmithRepository.getTimeEntry(safeEntryId)
+            } catch (t: Throwable) {
+                Log.w(TAG, "Failed to refresh stopped entry on attempt=${attempt + 1}", t)
+                latest
+            }
+        }
+
+        return latest
+    }
+
     private suspend fun restorePausedTimer(pausedTimer: PausedTimerSnapshot) {
+        val restoredTagIds = pausedTimer.tagIds.filter { it.isNotBlank() }
+
         Log.d(
             TAG,
-            "Restoring previously paused remote timer: description=${pausedTimer.description}, projectId=${pausedTimer.projectId}, tagIds=${pausedTimer.tagIds}, billable=${pausedTimer.billable}"
+            "Restoring previously paused remote timer: description=${pausedTimer.description}, projectId=${pausedTimer.projectId}, tagIds=$restoredTagIds, billable=${pausedTimer.billable}"
         )
 
         try {
@@ -274,7 +404,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     description = pausedTimer.description,
                     billable = pausedTimer.billable,
                     projectId = pausedTimer.projectId,
-                    tagIds = pausedTimer.tagIds.filter { it.isNotBlank() }
+                    tagIds = restoredTagIds
                 )
             )
             Log.d(TAG, "Previously paused remote timer restored")
@@ -283,12 +413,25 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
     }
 
+    private suspend fun tryResolveFinalLookupKey(
+        finalNumber: String?,
+        fallbackLookupKey: String?
+    ): String? {
+        val resolved = try {
+            matcher.resolveForNumber(finalNumber)?.contactLookupKey
+        } catch (_: Throwable) {
+            null
+        }
+
+        return resolved ?: fallbackLookupKey
+    }
+
     private suspend fun tryStartCallTimerWithRecovery(
         request: StartTimesmithTimerRequest
     ): TimesmithTimeEntry? {
         return try {
             val started = timesmithRepository.startTimer(request)
-            Log.d(TAG, "Remote call timer started successfully: id=${started.id}")
+            Log.d(TAG, "Remote call timer started successfully: ${entrySummary(started)}")
             started
         } catch (e: HttpException) {
             if (e.code() != 409) {
@@ -302,7 +445,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 timesmithRepository.stopCurrentTimer()
                 delay(500)
                 val restarted = timesmithRepository.startTimer(request)
-                Log.d(TAG, "Remote call timer started after recovery: id=${restarted.id}")
+                Log.d(TAG, "Remote call timer started after recovery: ${entrySummary(restarted)}")
                 restarted
             } catch (t: Throwable) {
                 Log.e(TAG, "Recovery stop/start cycle failed", t)
@@ -314,15 +457,37 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
     }
 
-    private fun buildInitialDescription(call: ResolvedCallLogEntry?): String {
-        val nameOrNumber = call?.displayName ?: call?.number ?: "Telefonát"
+    private fun mergeProjectId(
+        remotePrimary: String?,
+        remoteFallback: String?,
+        localFallback: String?
+    ): String? {
+        return remotePrimary ?: remoteFallback ?: localFallback
+    }
+
+    private fun mergeTagIds(
+        remotePrimary: List<String>?,
+        remoteFallback: List<String>?,
+        localFallback: List<String>?
+    ): List<String> {
+        val primary = remotePrimary.orEmpty().filter { it.isNotBlank() }
+        if (primary.isNotEmpty()) return primary.distinct()
+
+        val fallback = remoteFallback.orEmpty().filter { it.isNotBlank() }
+        if (fallback.isNotEmpty()) return fallback.distinct()
+
+        return localFallback.orEmpty().filter { it.isNotBlank() }.distinct()
+    }
+
+    private fun buildInitialDescription(number: String?): String {
+        val nameOrNumber = number ?: "Telefonát"
         return "Hovor – $nameOrNumber"
     }
 
-    private fun buildFinalDescription(call: ResolvedCallLogEntry): String {
-        val nameOrNumber = call.displayName ?: call.number ?: "Neznámé číslo"
+    private fun buildFinalDescription(call: ResolvedCallLogEntry?, fallbackNumber: String?): String {
+        val nameOrNumber = call?.displayName ?: call?.number ?: fallbackNumber ?: "Neznámé číslo"
 
-        val type = when (call.type) {
+        val type = when (call?.type) {
             CallLog.Calls.OUTGOING_TYPE -> "Odchozí"
             CallLog.Calls.INCOMING_TYPE -> "Příchozí"
             CallLog.Calls.MISSED_TYPE -> "Zmeškaný"
@@ -330,6 +495,11 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
 
         return "$type hovor – $nameOrNumber"
+    }
+
+    private fun entrySummary(entry: TimesmithTimeEntry?): String {
+        if (entry == null) return "null"
+        return "id=${entry.id}, description=${entry.description}, projectId=${entry.projectId}, tagIds=${entry.safeTagIds}, billable=${entry.billable}, startTime=${entry.startTime}, endTime=${entry.endTime}, duration=${entry.duration}"
     }
 
     private companion object {

@@ -14,5 +14,6 @@ object PhoneNumberNormalizer {
                 if (it.startsWith("+")) it
                 else it.trimStart('0')
             }
+            .takeIf { it.isNotBlank() }
     }
 }

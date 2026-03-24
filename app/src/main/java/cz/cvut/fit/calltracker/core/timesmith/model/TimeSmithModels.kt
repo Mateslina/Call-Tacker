@@ -1,5 +1,7 @@
 package cz.cvut.fit.calltracker.core.timesmith.model
 
+import com.google.gson.annotations.SerializedName
+
 data class TimesmithConsent(
     val analytics: Boolean,
     val ads: Boolean
@@ -48,6 +50,15 @@ data class TimesmithTag(
     val color: String?
 )
 
+data class TimesmithTimeEntryTag(
+    @SerializedName("timeEntryId")
+    val timeEntryId: String? = null,
+    @SerializedName("tagId")
+    val tagId: String,
+    @SerializedName("tag")
+    val tag: TimesmithTag? = null
+)
+
 data class TimesmithTimeEntry(
     val id: String,
     val description: String?,
@@ -56,11 +67,29 @@ data class TimesmithTimeEntry(
     val endTime: String?,
     val duration: Long?,
     val projectId: String? = null,
-    val tagIds: List<String>? = null
+    val tagIds: List<String>? = null,
+    @SerializedName("timeEntryTags")
+    val timeEntryTags: List<TimesmithTimeEntryTag>? = null
 ) {
     val safeTagIds: List<String>
-        get() = tagIds.orEmpty().filter { it.isNotBlank() }
+        get() {
+            val directTagIds = tagIds.orEmpty().filter { it.isNotBlank() }
+            if (directTagIds.isNotEmpty()) {
+                return directTagIds.distinct()
+            }
+
+            return timeEntryTags
+                .orEmpty()
+                .map { it.tagId }
+                .filter { it.isNotBlank() }
+                .distinct()
+        }
 }
+
+data class TimesmithTimeEntriesResponse(
+    val entries: List<TimesmithTimeEntry>,
+    val total: Int
+)
 
 data class StartTimesmithTimerRequest(
     val description: String,

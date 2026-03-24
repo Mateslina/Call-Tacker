@@ -6,6 +6,7 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithLoginResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithMeResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntriesResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTokenResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
@@ -15,6 +16,7 @@ import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
 import retrofit2.http.Path
+import retrofit2.http.Query
 
 interface TimesmithApiDescription {
 
@@ -34,6 +36,17 @@ interface TimesmithApiDescription {
 
     @GET("api/tags")
     suspend fun getTags(): List<TimesmithTag>
+
+    @GET("api/time-entries")
+    suspend fun getTimeEntries(
+        @Query("limit") limit: Int,
+        @Query("offset") offset: Int
+    ): TimesmithTimeEntriesResponse
+
+    @GET("api/time-entries/{id}")
+    suspend fun getTimeEntry(
+        @Path("id") id: String
+    ): TimesmithTimeEntry
 
     @GET("api/time-entries/current")
     suspend fun getCurrentTimeEntry(): Response<TimesmithTimeEntry>

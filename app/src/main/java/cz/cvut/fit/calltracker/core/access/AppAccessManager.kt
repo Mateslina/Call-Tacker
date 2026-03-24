@@ -17,6 +17,7 @@ class AppAccessManager @Inject constructor(
     fun getState(): AppAccessState {
         return AppAccessState(
             isDefaultDialer = DefaultDialerManager.isAppDefaultDialer(context),
+            hasReadPhoneState = hasPermission(Manifest.permission.READ_PHONE_STATE),
             hasReadContacts = hasPermission(Manifest.permission.READ_CONTACTS),
             hasWriteContacts = hasPermission(Manifest.permission.WRITE_CONTACTS),
             hasReadCallLog = hasPermission(Manifest.permission.READ_CALL_LOG),

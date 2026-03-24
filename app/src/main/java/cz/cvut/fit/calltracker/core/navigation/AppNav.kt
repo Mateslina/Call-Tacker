@@ -32,6 +32,7 @@ import cz.cvut.fit.calltracker.core.di.TimesmithEntryPoint
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingAction
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingScreen
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingViewModel
+import cz.cvut.fit.calltracker.core.permissions.ui.rememberPermissionRequestHandler
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactDetailRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactsRoute
 import cz.cvut.fit.calltracker.features.contacts.ui.ContactsSearchRoute
@@ -39,6 +40,8 @@ import cz.cvut.fit.calltracker.features.contacts.ui.openInsertContact
 import cz.cvut.fit.calltracker.features.dialpad.ui.DialPadRoute
 import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthRoute
+import cz.cvut.fit.calltracker.features.timetracking.entries.ui.TimeEntriesRoute
+import cz.cvut.fit.calltracker.features.timetracking.entries.ui.TimeEntryEditRoute
 import cz.cvut.fit.calltracker.features.timetracking.settings.ui.TimeTrackingSettingsRoute
 import dagger.hilt.android.EntryPointAccessors
 
@@ -57,9 +60,17 @@ fun AppNav(
 
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
 
-    val requester = rememberAppPermissionRequester { _, _ ->
+    fun refreshPermissionDependentState() {
         accessViewModel.refresh()
         onboardingViewModel.refresh()
+    }
+
+    val requester = rememberAppPermissionRequester { _, _ ->
+        refreshPermissionDependentState()
+    }
+
+    val runtimePermissionRequester = rememberPermissionRequestHandler { _, _ ->
+        refreshPermissionDependentState()
     }
 
     val timesmithEntryPoint = EntryPointAccessors.fromApplication(
@@ -105,11 +116,14 @@ fun AppNav(
                 when (action) {
                     is OnboardingAction.RequestPermission -> {
                         requester.request(action.permission) {
-                            accessViewModel.refresh()
-                            onboardingViewModel.refresh()
+                            refreshPermissionDependentState()
                             timeTrackingEntryPoint.callMonitorInitializer().init()
                             timeTrackingEntryPoint.callTimeTrackingInitializer().init()
                         }
+                    }
+
+                    is OnboardingAction.RequestRuntimePermission -> {
+                        runtimePermissionRequester.request(action.permission)
                     }
 
                     OnboardingAction.Continue -> {
@@ -125,7 +139,8 @@ fun AppNav(
     val currentRoute = backStack?.destination?.route
 
     val showBottomBar = currentRoute != Route.ContactsSearch.route &&
-            currentRoute != Route.ContactDetail.route
+            currentRoute != Route.ContactDetail.route &&
+            currentRoute != Route.TimeEntryEdit.route
 
     val showAddContactFab = currentRoute == Route.Contacts.route ||
             currentRoute == Route.ContactsSearch.route
@@ -154,7 +169,7 @@ fun AppNav(
                         NavigationBarItem(
                             selected = selected,
                             onClick = {
-                                if (item.route == Route.TimeTrackingSettings && !repo.isLoggedIn()) {
+                                if (item.route == Route.TimeEntries && !repo.isLoggedIn()) {
                                     navController.navigate(Route.TimesmithAuth.route)
                                 } else {
                                     navController.navigate(item.route.route) {
@@ -235,6 +250,36 @@ fun AppNav(
                 )
             }
 
+            composable(Route.TimeEntries.route) {
+                TimeEntriesRoute(
+                    contentPadding = innerPadding,
+                    onOpenSettings = {
+                        navController.navigate(Route.TimeTrackingSettings.route)
+                    },
+                    onOpenEntry = { entryId ->
+                        navController.navigate(Route.TimeEntryEdit.create(entryId))
+                    }
+                )
+            }
+
+            composable(
+                route = Route.TimeEntryEdit.route,
+                arguments = listOf(
+                    navArgument(Route.TimeEntryEdit.ARG_ENTRY_ID) {
+                        type = NavType.StringType
+                    }
+                )
+            ) { entry ->
+                val entryId =
+                    entry.arguments?.getString(Route.TimeEntryEdit.ARG_ENTRY_ID).orEmpty()
+
+                TimeEntryEditRoute(
+                    entryId = entryId,
+                    onBackClick = { navController.popBackStack() },
+                    onSaved = { navController.popBackStack() }
+                )
+            }
+
             composable(Route.TimeTrackingSettings.route) {
                 TimeTrackingSettingsRoute(
                     onBackClick = { navController.popBackStack() }
@@ -245,7 +290,7 @@ fun AppNav(
                 TimesmithAuthRoute(
                     onBackClick = { navController.popBackStack() },
                     onLoggedIn = {
-                        navController.navigate(Route.TimeTrackingSettings.route) {
+                        navController.navigate(Route.TimeEntries.route) {
                             popUpTo(Route.TimesmithAuth.route) { inclusive = true }
                         }
                     }

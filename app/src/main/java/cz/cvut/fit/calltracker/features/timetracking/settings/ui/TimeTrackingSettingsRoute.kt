@@ -3,8 +3,10 @@ package cz.cvut.fit.calltracker.features.timetracking.settings.ui
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun TimeTrackingSettingsRoute(
@@ -12,9 +14,7 @@ fun TimeTrackingSettingsRoute(
     viewModel: TimeTrackingSettingsViewModel = hiltViewModel()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    val uiState = viewModel.uiState
-
-    val state = uiState.value
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.errorMessage) {
         val message = state.errorMessage ?: return@LaunchedEffect

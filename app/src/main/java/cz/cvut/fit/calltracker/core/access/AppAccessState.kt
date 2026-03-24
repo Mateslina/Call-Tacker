@@ -2,6 +2,7 @@ package cz.cvut.fit.calltracker.core.access
 
 data class AppAccessState(
     val isDefaultDialer: Boolean = false,
+    val hasReadPhoneState: Boolean = false,
     val hasReadContacts: Boolean = false,
     val hasWriteContacts: Boolean = false,
     val hasReadCallLog: Boolean = false,
@@ -35,4 +36,10 @@ data class AppAccessState(
 
     val canUseFullDialerFeatures: Boolean
         get() = isDefaultDialer
+
+    val canUseBasicCallTimeTracking: Boolean
+        get() = hasReadPhoneState && hasReadCallLog
+
+    val canUseEnhancedCallTimeTrackingMapping: Boolean
+        get() = canUseBasicCallTimeTracking && hasReadContacts
 }

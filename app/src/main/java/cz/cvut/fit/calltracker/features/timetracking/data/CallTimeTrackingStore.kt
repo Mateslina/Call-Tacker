@@ -57,6 +57,11 @@ class CallTimeTrackingStore @Inject constructor(
         prefs.edit()
             .putString(KEY_ACTIVE_CALL_ENTRY_ID, session.timesmithEntryId)
             .putLong(KEY_ACTIVE_CALL_STARTED_AT, session.startedAtMillis)
+            .putString(KEY_ACTIVE_CALL_PROJECT_ID, session.projectId)
+            .putString(KEY_ACTIVE_CALL_TAG_IDS, session.tagIds.joinToString(","))
+            .putBoolean(KEY_ACTIVE_CALL_BILLABLE, session.billable)
+            .putString(KEY_ACTIVE_CALL_NUMBER, session.number)
+            .putString(KEY_ACTIVE_CALL_LOOKUP_KEY, session.contactLookupKey)
             .apply()
     }
 
@@ -65,9 +70,41 @@ class CallTimeTrackingStore @Inject constructor(
         val startedAt = prefs.getLong(KEY_ACTIVE_CALL_STARTED_AT, -1L)
         if (startedAt <= 0L) return null
 
+        val projectId = prefs.getString(KEY_ACTIVE_CALL_PROJECT_ID, null)
+        val tagIdsRaw = prefs.getString(KEY_ACTIVE_CALL_TAG_IDS, null).orEmpty()
+        val tagIds = if (tagIdsRaw.isBlank()) {
+            emptyList()
+        } else {
+            tagIdsRaw.split(",").filter { it.isNotBlank() }
+        }
+        val billable = prefs.getBoolean(KEY_ACTIVE_CALL_BILLABLE, true)
+        val number = prefs.getString(KEY_ACTIVE_CALL_NUMBER, null)
+        val contactLookupKey = prefs.getString(KEY_ACTIVE_CALL_LOOKUP_KEY, null)
+
         return ActiveCallTimeTrackingSession(
             timesmithEntryId = id,
-            startedAtMillis = startedAt
+            startedAtMillis = startedAt,
+            projectId = projectId,
+            tagIds = tagIds,
+            billable = billable,
+            number = number,
+            contactLookupKey = contactLookupKey
+        )
+    }
+
+    fun updateActiveCallSessionAssignment(
+        projectId: String?,
+        tagIds: List<String>,
+        billable: Boolean
+    ) {
+        val activeSession = getActiveCallSession() ?: return
+
+        saveActiveCallSession(
+            activeSession.copy(
+                projectId = projectId,
+                tagIds = tagIds.filter { it.isNotBlank() }.distinct(),
+                billable = billable
+            )
         )
     }
 
@@ -75,8 +112,81 @@ class CallTimeTrackingStore @Inject constructor(
         prefs.edit()
             .remove(KEY_ACTIVE_CALL_ENTRY_ID)
             .remove(KEY_ACTIVE_CALL_STARTED_AT)
+            .remove(KEY_ACTIVE_CALL_PROJECT_ID)
+            .remove(KEY_ACTIVE_CALL_TAG_IDS)
+            .remove(KEY_ACTIVE_CALL_BILLABLE)
+            .remove(KEY_ACTIVE_CALL_NUMBER)
+            .remove(KEY_ACTIVE_CALL_LOOKUP_KEY)
             .apply()
     }
+
+    data class LastCallContext(
+        val number: String?,
+        val contactLookupKey: String?
+    )
+
+    fun saveLastCallContext(context: LastCallContext) {
+        prefs.edit()
+            .putString(KEY_LAST_CALL_NUMBER, context.number)
+            .putString(KEY_LAST_CALL_LOOKUP_KEY, context.contactLookupKey)
+            .apply()
+    }
+
+    fun getLastCallContext(): LastCallContext? {
+        val number = prefs.getString(KEY_LAST_CALL_NUMBER, null)
+        val lookupKey = prefs.getString(KEY_LAST_CALL_LOOKUP_KEY, null)
+
+        if (number == null && lookupKey == null) return null
+
+        return LastCallContext(
+            number = number,
+            contactLookupKey = lookupKey
+        )
+    }
+
+    fun clearLastCallContext() {
+        prefs.edit()
+            .remove(KEY_LAST_CALL_NUMBER)
+            .remove(KEY_LAST_CALL_LOOKUP_KEY)
+            .apply()
+    }
+
+    data class CallEntryContext(
+        val number: String?,
+        val contactLookupKey: String?
+    )
+
+    fun saveCallEntryContext(
+        entryId: String,
+        context: CallEntryContext
+    ) {
+        prefs.edit()
+            .putString(callEntryNumberKey(entryId), context.number)
+            .putString(callEntryLookupKey(entryId), context.contactLookupKey)
+            .apply()
+    }
+
+    fun getCallEntryContext(entryId: String): CallEntryContext? {
+        val number = prefs.getString(callEntryNumberKey(entryId), null)
+        val lookupKey = prefs.getString(callEntryLookupKey(entryId), null)
+
+        if (number == null && lookupKey == null) return null
+
+        return CallEntryContext(
+            number = number,
+            contactLookupKey = lookupKey
+        )
+    }
+
+    fun clearCallEntryContext(entryId: String) {
+        prefs.edit()
+            .remove(callEntryNumberKey(entryId))
+            .remove(callEntryLookupKey(entryId))
+            .apply()
+    }
+
+    private fun callEntryNumberKey(entryId: String): String = "call_entry_number.$entryId"
+    private fun callEntryLookupKey(entryId: String): String = "call_entry_lookup_key.$entryId"
 
     companion object {
         private const val PREFS_NAME = "call_time_tracking_prefs"
@@ -88,5 +198,13 @@ class CallTimeTrackingStore @Inject constructor(
 
         private const val KEY_ACTIVE_CALL_ENTRY_ID = "active_call_entry_id"
         private const val KEY_ACTIVE_CALL_STARTED_AT = "active_call_started_at"
+        private const val KEY_ACTIVE_CALL_PROJECT_ID = "active_call_project_id"
+        private const val KEY_ACTIVE_CALL_TAG_IDS = "active_call_tag_ids"
+        private const val KEY_ACTIVE_CALL_BILLABLE = "active_call_billable"
+        private const val KEY_ACTIVE_CALL_NUMBER = "active_call_number"
+        private const val KEY_ACTIVE_CALL_LOOKUP_KEY = "active_call_lookup_key"
+
+        private const val KEY_LAST_CALL_NUMBER = "last_call_number"
+        private const val KEY_LAST_CALL_LOOKUP_KEY = "last_call_lookup_key"
     }
 }
