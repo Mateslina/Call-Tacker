@@ -10,6 +10,7 @@ import cz.cvut.fit.calltracker.core.calling.domain.usecase.PrepareCall
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContactByPhoneNumber
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.DeleteRecentCall
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.channels.Channel
@@ -26,7 +27,8 @@ class RecentsViewModel @Inject constructor(
     private val getContactByPhoneNumber: GetContactByPhoneNumber,
     private val prepareCall: PrepareCall,
     private val placeCallWithAccount: PlaceCallWithAccount,
-    private val accessManager: AppAccessManager
+    private val accessManager: AppAccessManager,
+    private val exportedCallsStore: ExportedCallsStore
 ) : ViewModel() {
 
     companion object {
@@ -49,6 +51,7 @@ class RecentsViewModel @Inject constructor(
         when (event) {
             RecentsUiEvent.ScreenOpened -> {
                 syncAccessFlags()
+                refreshExportedFlags()
 
                 val access = accessManager.getState()
 
@@ -131,6 +134,18 @@ class RecentsViewModel @Inject constructor(
                     onEvent(RecentsUiEvent.ReadContactsPermissionResult(true))
                 } else {
                     requestPermission(AppPermission.ReadContacts)
+                }
+            }
+
+            is RecentsUiEvent.ExportToTimesmithRequested -> {
+                val entry = event.entry
+                if (entry.id.isBlank()) {
+                    _state.update { it.copy(message = "Recent entry not available") }
+                    return
+                }
+
+                viewModelScope.launch {
+                    _effects.send(RecentsUiEffect.OpenTimesmithExport(entry))
                 }
             }
 
@@ -274,6 +289,14 @@ class RecentsViewModel @Inject constructor(
         }
     }
 
+    private fun refreshExportedFlags() {
+        _state.update {
+            it.copy(
+                exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
+            )
+        }
+    }
+
     private fun clearForMissingDefaultDialer(message: String? = null) {
         hasLoadedOnce = false
         currentLimit = PAGE_SIZE
@@ -285,6 +308,7 @@ class RecentsViewModel @Inject constructor(
                 loadedCount = 0,
                 isDefaultDialer = false,
                 items = emptyList(),
+                exportedCallLogIds = exportedCallsStore.getExportedCallLogIds(),
                 message = message,
                 showSimPicker = false,
                 simOptions = emptyList()
@@ -303,6 +327,7 @@ class RecentsViewModel @Inject constructor(
                 loadedCount = 0,
                 hasReadCallLogPermission = false,
                 items = emptyList(),
+                exportedCallLogIds = exportedCallsStore.getExportedCallLogIds(),
                 message = message,
                 showSimPicker = false,
                 simOptions = emptyList()
@@ -402,7 +427,8 @@ class RecentsViewModel @Inject constructor(
                         isLoadingMore = false,
                         items = data,
                         loadedCount = data.size,
-                        canLoadMore = data.size >= limit
+                        canLoadMore = data.size >= limit,
+                        exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
                     )
                 }
             } catch (_: Exception) {

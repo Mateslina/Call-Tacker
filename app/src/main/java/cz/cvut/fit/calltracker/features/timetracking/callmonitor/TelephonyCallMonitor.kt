@@ -3,9 +3,7 @@ package cz.cvut.fit.calltracker.features.timetracking.callmonitor
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
-import android.os.Build
 import android.telephony.PhoneStateListener
-import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
 import androidx.core.content.ContextCompat
@@ -42,22 +40,15 @@ class TelephonyCallMonitor @Inject constructor(
     private var lastKnownTelephonyState: Int? = null
     private var lastKnownPhoneNumber: String? = null
 
-    private val callback =
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            ModernTelephonyCallback { state ->
-                handleTelephonyStateChanged(state)
-            }
-        } else {
-            null
-        }
-
     @Suppress("DEPRECATION")
     private val legacyListener = object : PhoneStateListener() {
         override fun onCallStateChanged(state: Int, phoneNumber: String?) {
             val normalizedIncoming = phoneNumber?.takeIf { it.isNotBlank() }
             if (!normalizedIncoming.isNullOrBlank()) {
                 lastKnownPhoneNumber = normalizedIncoming
+                Log.d(TAG, "PhoneStateListener captured number=$normalizedIncoming")
             }
+
             handleTelephonyStateChanged(state)
         }
     }
@@ -84,27 +75,16 @@ class TelephonyCallMonitor @Inject constructor(
             isMonitoring = true
         )
 
-        Log.d(TAG, "Starting telephony call monitor")
+        Log.d(
+            TAG,
+            "Starting telephony call monitor, hasReadCallLog=${hasReadCallLogPermission()}"
+        )
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            val registeredCallback = callback ?: run {
-                Log.w(TAG, "start aborted: callback is null")
-                isStarted = false
-                _state.value = _state.value.copy(isMonitoring = false)
-                return
-            }
-
-            telephonyManager.registerTelephonyCallback(
-                context.mainExecutor,
-                registeredCallback
-            )
-        } else {
-            @Suppress("DEPRECATION")
-            telephonyManager.listen(
-                legacyListener,
-                PhoneStateListener.LISTEN_CALL_STATE
-            )
-        }
+        @Suppress("DEPRECATION")
+        telephonyManager.listen(
+            legacyListener,
+            PhoneStateListener.LISTEN_CALL_STATE
+        )
 
         val initialState = telephonyManager.callState
         lastKnownTelephonyState = initialState
@@ -140,15 +120,11 @@ class TelephonyCallMonitor @Inject constructor(
             return
         }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            callback?.let(manager::unregisterTelephonyCallback)
-        } else {
-            @Suppress("DEPRECATION")
-            manager.listen(
-                legacyListener,
-                PhoneStateListener.LISTEN_NONE
-            )
-        }
+        @Suppress("DEPRECATION")
+        manager.listen(
+            legacyListener,
+            PhoneStateListener.LISTEN_NONE
+        )
 
         isStarted = false
         lastKnownTelephonyState = null
@@ -228,13 +204,11 @@ class TelephonyCallMonitor @Inject constructor(
         ) == PackageManager.PERMISSION_GRANTED
     }
 
-    @androidx.annotation.RequiresApi(Build.VERSION_CODES.S)
-    private class ModernTelephonyCallback(
-        private val onStateChanged: (Int) -> Unit
-    ) : TelephonyCallback(), TelephonyCallback.CallStateListener {
-        override fun onCallStateChanged(state: Int) {
-            onStateChanged(state)
-        }
+    private fun hasReadCallLogPermission(): Boolean {
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.READ_CALL_LOG
+        ) == PackageManager.PERMISSION_GRANTED
     }
 
     private companion object {

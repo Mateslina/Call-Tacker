@@ -1,6 +1,7 @@
 package cz.cvut.fit.calltracker.features.recents.presentation
 
 import cz.cvut.fit.calltracker.core.calling.domain.model.CallAccountItem
+import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 
 sealed interface RecentsUiEvent {
     data object ScreenOpened : RecentsUiEvent
@@ -12,6 +13,7 @@ sealed interface RecentsUiEvent {
 
     data class CallClicked(val number: String) : RecentsUiEvent
     data class OpenContactDetailRequested(val number: String) : RecentsUiEvent
+    data class ExportToTimesmithRequested(val entry: CallLogEntry) : RecentsUiEvent
     data class DeleteRecentGroupRequested(val callLogIds: List<String>) : RecentsUiEvent
     data object LoadMoreClicked : RecentsUiEvent
 

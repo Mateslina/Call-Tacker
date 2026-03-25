@@ -6,7 +6,6 @@ import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.core.timesmith.model.StartTimesmithTimerRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
-import cz.cvut.fit.calltracker.features.telecom.session.CallSessionManager
 import cz.cvut.fit.calltracker.features.timetracking.calllog.CallLogResolver
 import cz.cvut.fit.calltracker.features.timetracking.calllog.ResolvedCallLogEntry
 import cz.cvut.fit.calltracker.features.timetracking.callmonitor.CallMonitor
@@ -37,8 +36,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
     private val store: CallTimeTrackingStore,
     private val callLogResolver: CallLogResolver,
     private val matcher: PhoneNumberProjectMatcher,
-    private val settings: TimeTrackingSettings,
-    private val callSessionManager: CallSessionManager
+    private val settings: TimeTrackingSettings
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -127,7 +125,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
             store.clearPausedTimer()
         }
 
-        val startNumber = resolveBestStartNumber(event.number)
+        val startNumber = event.number
         val resolvedMapping = matcher.resolveForNumber(startNumber)
 
         val assignment = CallAssignmentProfile(
@@ -346,27 +344,6 @@ class CallTimeTrackingCoordinator @Inject constructor(
         store.clearPausedTimer()
 
         Log.d(TAG, "Call tracking session cleared")
-    }
-
-    private suspend fun resolveBestStartNumber(eventNumber: String?): String? {
-        eventNumber
-            ?.takeIf { it.isNotBlank() }
-            ?.let { return it }
-
-        repeat(5) { attempt ->
-            val telecomNumber =
-                callSessionManager.state.value.primaryCall?.number
-                    ?: callSessionManager.state.value.number
-
-            if (!telecomNumber.isNullOrBlank()) {
-                Log.d(TAG, "Resolved start number from telecom session on attempt=${attempt + 1}: $telecomNumber")
-                return telecomNumber
-            }
-
-            delay(150)
-        }
-
-        return null
     }
 
     private suspend fun refreshStoppedEntryWithRetry(entryId: String?): TimesmithTimeEntry? {

@@ -29,6 +29,7 @@ import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
 import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
+import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEffect
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEvent
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsViewModel
@@ -37,6 +38,7 @@ import cz.cvut.fit.calltracker.features.recents.presentation.RecentsViewModel
 fun RecentsRoute(
     contentPadding: PaddingValues,
     onOpenContactDetail: (String) -> Unit,
+    onOpenTimesmithExport: (CallLogEntry) -> Unit,
     viewModel: RecentsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -104,6 +106,10 @@ fun RecentsRoute(
                 is RecentsUiEffect.OpenContactDetail -> {
                     onOpenContactDetail(effect.lookupKey)
                 }
+
+                is RecentsUiEffect.OpenTimesmithExport -> {
+                    onOpenTimesmithExport(effect.entry)
+                }
             }
         }
     }
@@ -159,6 +165,9 @@ fun RecentsRoute(
                     },
                     onBlockNumber = { number ->
                         blockNumber(context, number)
+                    },
+                    onExportToTimesmith = { entry ->
+                        viewModel.onEvent(RecentsUiEvent.ExportToTimesmithRequested(entry))
                     },
                     onDeleteRecentGroup = { entries ->
                         viewModel.onEvent(

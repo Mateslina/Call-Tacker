@@ -72,6 +72,18 @@ class TimesmithRepositoryImpl @Inject constructor(
         )
     }
 
+    override suspend fun createTimeEntry(
+        request: UpdateTimesmithTimeEntryRequest
+    ): TimesmithTimeEntry {
+        Log.d(
+            TAG,
+            "createTimeEntry request: description=${request.description}, projectId=${request.projectId}, tagIds=${request.tagIds}, billable=${request.billable}, startTime=${request.startTime}, endTime=${request.endTime}"
+        )
+        val entry = api.createTimeEntry(request)
+        logEntry("createTimeEntry response", entry)
+        return entry
+    }
+
     override suspend fun getTimeEntry(
         id: String
     ): TimesmithTimeEntry {

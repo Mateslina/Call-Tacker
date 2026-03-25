@@ -42,6 +42,7 @@ import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthRoute
 import cz.cvut.fit.calltracker.features.timetracking.entries.ui.TimeEntriesRoute
 import cz.cvut.fit.calltracker.features.timetracking.entries.ui.TimeEntryEditRoute
+import cz.cvut.fit.calltracker.features.timetracking.export.ui.TimesmithCallExportRoute
 import cz.cvut.fit.calltracker.features.timetracking.settings.ui.TimeTrackingSettingsRoute
 import dagger.hilt.android.EntryPointAccessors
 
@@ -140,7 +141,8 @@ fun AppNav(
 
     val showBottomBar = currentRoute != Route.ContactsSearch.route &&
             currentRoute != Route.ContactDetail.route &&
-            currentRoute != Route.TimeEntryEdit.route
+            currentRoute != Route.TimeEntryEdit.route &&
+            currentRoute != Route.TimesmithCallExport.route
 
     val showAddContactFab = currentRoute == Route.Contacts.route ||
             currentRoute == Route.ContactsSearch.route
@@ -224,6 +226,17 @@ fun AppNav(
                     contentPadding = innerPadding,
                     onOpenContactDetail = { lookupKey ->
                         navController.navigate(Route.ContactDetail.create(lookupKey))
+                    },
+                    onOpenTimesmithExport = { entry ->
+                        navController.navigate(
+                            Route.TimesmithCallExport.create(
+                                callLogId = entry.id,
+                                number = entry.number,
+                                displayName = entry.displayName,
+                                dateMillis = entry.dateMillis,
+                                durationSeconds = entry.durationSeconds
+                            )
+                        )
                     }
                 )
             }
@@ -294,6 +307,36 @@ fun AppNav(
                             popUpTo(Route.TimesmithAuth.route) { inclusive = true }
                         }
                     }
+                )
+            }
+
+            composable(
+                route = Route.TimesmithCallExport.route,
+                arguments = listOf(
+                    navArgument(Route.TimesmithCallExport.ARG_CALL_LOG_ID) {
+                        type = NavType.StringType
+                    },
+                    navArgument(Route.TimesmithCallExport.ARG_NUMBER) {
+                        type = NavType.StringType
+                    },
+                    navArgument(Route.TimesmithCallExport.ARG_DISPLAY_NAME) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument(Route.TimesmithCallExport.ARG_DATE_MILLIS) {
+                        type = NavType.LongType
+                    },
+                    navArgument(Route.TimesmithCallExport.ARG_DURATION_SECONDS) {
+                        type = NavType.LongType
+                    }
+                )
+            ) {
+                TimesmithCallExportRoute(
+                    onBackClick = { navController.popBackStack() },
+                    onRequireLogin = {
+                        navController.navigate(Route.TimesmithAuth.route)
+                    },
+                    onSaved = { navController.popBackStack() }
                 )
             }
 

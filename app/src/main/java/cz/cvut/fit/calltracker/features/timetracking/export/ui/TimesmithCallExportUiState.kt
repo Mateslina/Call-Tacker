@@ -1,0 +1,26 @@
+package cz.cvut.fit.calltracker.features.timetracking.export.ui
+
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+
+data class TimesmithCallExportUiState(
+    val isLoading: Boolean = true,
+    val isSaving: Boolean = false,
+    val requiresLogin: Boolean = false,
+    val saveCompleted: Boolean = false,
+    val callLogId: String = "",
+    val number: String = "",
+    val displayName: String = "",
+    val description: String = "",
+    val billable: Boolean = true,
+    val startTimeIso: String = "",
+    val endTimeIso: String = "",
+    val startLabel: String = "",
+    val endLabel: String = "",
+    val selectedProjectId: String? = null,
+    val selectedTagIds: Set<String> = emptySet(),
+    val availableProjects: List<TimesmithProject> = emptyList(),
+    val availableTags: List<TimesmithTag> = emptyList(),
+    val errorMessage: String? = null,
+    val savedMessage: String? = null
+)

@@ -43,6 +43,11 @@ interface TimesmithApiDescription {
         @Query("offset") offset: Int
     ): TimesmithTimeEntriesResponse
 
+    @POST("api/time-entries")
+    suspend fun createTimeEntry(
+        @Body request: UpdateTimesmithTimeEntryRequest
+    ): TimesmithTimeEntry
+
     @GET("api/time-entries/{id}")
     suspend fun getTimeEntry(
         @Path("id") id: String

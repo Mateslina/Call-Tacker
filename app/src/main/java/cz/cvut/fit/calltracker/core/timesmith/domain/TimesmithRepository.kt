@@ -32,6 +32,10 @@ interface TimesmithRepository {
         offset: Int
     ): TimesmithTimeEntriesResponse
 
+    suspend fun createTimeEntry(
+        request: UpdateTimesmithTimeEntryRequest
+    ): TimesmithTimeEntry
+
     suspend fun getTimeEntry(
         id: String
     ): TimesmithTimeEntry

@@ -12,6 +12,7 @@ data class RecentsUiState(
     val isDefaultDialer: Boolean = false,
     val items: List<CallLogEntry> = emptyList(),
     val selectedFilter: RecentsFilter = RecentsFilter.ALL,
+    val exportedCallLogIds: Set<String> = emptySet(),
     val message: String? = null,
     val showSimPicker: Boolean = false,
     val simOptions: List<CallAccountItem> = emptyList()
