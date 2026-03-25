@@ -1,18 +1,29 @@
 package cz.cvut.fit.calltracker.core.access
 
 import android.Manifest
+import android.os.Build
 
-object AppPermissionRequestManager {
+class AppPermissionRequestManager {
 
-    fun toManifestPermission(permission: AppPermission): String? {
+    fun getPermissions(permission: AppPermission): List<String> {
         return when (permission) {
-            AppPermission.ReadContacts -> Manifest.permission.READ_CONTACTS
-            AppPermission.WriteContacts -> Manifest.permission.WRITE_CONTACTS
-            AppPermission.ReadCallLog -> Manifest.permission.READ_CALL_LOG
-            AppPermission.WriteCallLog -> Manifest.permission.WRITE_CALL_LOG
-            AppPermission.CallPhone -> Manifest.permission.CALL_PHONE
-            AppPermission.PostNotifications -> Manifest.permission.POST_NOTIFICATIONS
-            AppPermission.DefaultDialerRole -> null
+            AppPermission.ReadContacts -> listOf(
+                Manifest.permission.READ_CONTACTS
+            )
+
+            AppPermission.ReadCallLog -> listOf(
+                Manifest.permission.READ_CALL_LOG
+            )
+
+            AppPermission.ReadPhoneState -> listOf(
+                Manifest.permission.READ_PHONE_STATE
+            )
+
+            AppPermission.PostNotifications -> {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                    listOf(Manifest.permission.POST_NOTIFICATIONS)
+                } else emptyList()
+            }
         }
     }
 }

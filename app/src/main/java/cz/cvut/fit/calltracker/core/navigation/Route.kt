@@ -6,10 +6,8 @@ import org.json.JSONArray
 import org.json.JSONObject
 
 sealed class Route(val route: String) {
-    data object Dialpad : Route("dialpad")
+
     data object Recents : Route("recents")
-    data object Contacts : Route("contacts")
-    data object ContactsSearch : Route("contacts_search")
 
     data object TimeEntries : Route("time_entries")
 
@@ -22,6 +20,7 @@ sealed class Route(val route: String) {
     }
 
     data object TimeTrackingSettings : Route("time_tracking_settings")
+
     data object TimesmithAuth : Route("timesmith_auth")
 
     data object TimesmithCallExport : Route(
@@ -103,14 +102,6 @@ sealed class Route(val route: String) {
                 append("&$ARG_DATE_MILLIS=0")
                 append("&$ARG_DURATION_SECONDS=0")
             }
-        }
-    }
-
-    data object ContactDetail : Route("contact_detail/{lookupKey}") {
-        const val ARG_LOOKUP_KEY = "lookupKey"
-
-        fun create(lookupKey: String): String {
-            return "contact_detail/${Uri.encode(lookupKey)}"
         }
     }
 }

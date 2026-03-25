@@ -62,7 +62,7 @@ fun OnboardingScreen(
                     )
 
                     Text(
-                        text = "Enable the permissions needed for automatic call time tracking. Default dialer is not required for this setup.",
+                        text = "Enable the permissions needed for automatic call time tracking, recents export, and call-to-entry mapping.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -78,7 +78,7 @@ fun OnboardingScreen(
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
                         Text(
-                            text = "Time tracking status",
+                            text = "Tracking status",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -88,38 +88,13 @@ fun OnboardingScreen(
                                 state.access.canUseEnhancedCallTimeTrackingMapping ->
                                     "Everything needed for call tracking and contact-based mapping is enabled."
                                 state.access.canUseBasicCallTimeTracking ->
-                                    "Core call tracking is ready. Contacts access is still recommended for better matching and future mappings."
+                                    "Core call tracking is ready. Contacts access is still recommended for better matching and saved mappings."
                                 else ->
-                                    "Enable call state and call history access first so the app can start and finish time entries for phone calls."
+                                    "Enable call state and call history access first so the app can detect calls and export them correctly."
                             },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-                }
-            }
-
-            if (!state.access.isDefaultDialer) {
-                item {
-                    ElevatedCard(
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(18.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = "Default dialer is optional",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold
-                            )
-
-                            Text(
-                                text = "You do not need default dialer role for call time tracking. It is only needed later for full telecom behavior and recents tied to the system dialer role.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
                     }
                 }
             }
@@ -231,7 +206,7 @@ private fun buildItems(access: AppAccessState): List<OnboardingItem> {
         add(
             OnboardingItem(
                 title = "Allow call history",
-                description = "Required so the app can read the finished call and map the time entry to the correct phone number.",
+                description = "Required so the app can read finished calls in recents and prefill export data correctly.",
                 icon = Icons.Default.History,
                 granted = access.hasReadCallLog,
                 grantedLabel = "Call history access granted",
@@ -243,7 +218,7 @@ private fun buildItems(access: AppAccessState): List<OnboardingItem> {
         add(
             OnboardingItem(
                 title = "Allow contacts",
-                description = "Recommended for more stable matching by contact and for reusing project and tag mapping on future calls.",
+                description = "Recommended for better matching by contact and for reusing saved project and tag mappings.",
                 icon = Icons.Default.Contacts,
                 granted = access.hasReadContacts,
                 grantedLabel = "Contacts access granted",
@@ -255,7 +230,7 @@ private fun buildItems(access: AppAccessState): List<OnboardingItem> {
         add(
             OnboardingItem(
                 title = "Allow notifications",
-                description = "Recommended so call-related tracking feedback and foreground behavior remain visible on supported Android versions.",
+                description = "Recommended so important tracking feedback stays visible on supported Android versions.",
                 icon = Icons.Default.Notifications,
                 granted = access.hasPostNotifications,
                 grantedLabel = "Notifications access granted",

@@ -43,7 +43,6 @@ private sealed interface SelectedRecentSheetTarget {
 fun RecentsScreen(
     contentPadding: PaddingValues,
     state: RecentsUiState,
-    onCallClick: (String) -> Unit,
     onFilterSelected: (RecentsFilter) -> Unit,
     onOpenContactDetail: (CallLogEntry) -> Unit,
     onCreateContact: (String) -> Unit,
@@ -52,7 +51,6 @@ fun RecentsScreen(
     onSendSms: (String) -> Unit,
     onBlockNumber: (String) -> Unit,
     onExportToTimesmith: (List<CallLogEntry>) -> Unit,
-    onDeleteRecentGroup: (List<CallLogEntry>) -> Unit,
     onLoadMoreClick: () -> Unit,
     onMessageShown: () -> Unit
 ) {
@@ -198,7 +196,6 @@ fun RecentsScreen(
                     null
                 },
                 exportLabel = if (group.count > 1) "Export whole group to Timesmith" else "Export to Timesmith",
-                deleteLabel = if (group.count > 1) "Delete group from recents" else "Delete from recents",
                 onDismiss = { selectedSheetTarget = null },
                 onOpenContactDetail = {
                     selectedSheetTarget = null
@@ -227,10 +224,6 @@ fun RecentsScreen(
                 onExportToTimesmith = {
                     selectedSheetTarget = null
                     onExportToTimesmith(group.entries)
-                },
-                onDeleteRecent = {
-                    selectedSheetTarget = null
-                    onDeleteRecentGroup(group.entries)
                 }
             )
         }
@@ -268,10 +261,6 @@ fun RecentsScreen(
                 onExportToTimesmith = {
                     selectedSheetTarget = null
                     onExportToTimesmith(listOf(entry))
-                },
-                onDeleteRecent = {
-                    selectedSheetTarget = null
-                    onDeleteRecentGroup(listOf(entry))
                 }
             )
         }

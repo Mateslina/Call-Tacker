@@ -688,7 +688,6 @@ internal fun RecentEntryActionsSheet(
     titleOverride: String? = null,
     subtitleOverride: String? = null,
     exportLabel: String = "Export to Timesmith",
-    deleteLabel: String = "Delete from recents",
     onDismiss: () -> Unit,
     onOpenContactDetail: () -> Unit,
     onCreateContact: () -> Unit,
@@ -696,9 +695,7 @@ internal fun RecentEntryActionsSheet(
     onCopyNumber: () -> Unit,
     onSendSms: () -> Unit,
     onBlockNumber: () -> Unit,
-    onExportToTimesmith: () -> Unit,
-    onDeleteRecent: () -> Unit,
-    onCall: (() -> Unit)? = null
+    onExportToTimesmith: () -> Unit
 ) {
     val hasKnownContact = !entry.displayName.isNullOrBlank()
 
@@ -729,14 +726,6 @@ internal fun RecentEntryActionsSheet(
             }
 
             Spacer(modifier = Modifier.size(12.dp))
-
-            onCall?.let {
-                RecentActionItem(
-                    icon = Icons.Default.Call,
-                    title = "Call",
-                    onClick = it
-                )
-            }
 
             RecentActionItem(
                 icon = Icons.Default.AccessTime,
@@ -780,12 +769,6 @@ internal fun RecentEntryActionsSheet(
                 icon = Icons.Default.Block,
                 title = "Block number",
                 onClick = onBlockNumber
-            )
-
-            RecentActionItem(
-                icon = Icons.Default.Delete,
-                title = deleteLabel,
-                onClick = onDeleteRecent
             )
         }
     }

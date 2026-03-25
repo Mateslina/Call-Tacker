@@ -26,7 +26,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
 import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
-import cz.cvut.fit.calltracker.core.calling.ui.SimPickerBottomSheet
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
@@ -56,17 +55,8 @@ fun RecentsRoute(
                 viewModel.onEvent(RecentsUiEvent.ReadContactsPermissionResult(granted))
             }
 
-            AppPermission.CallPhone -> {
-                viewModel.onEvent(RecentsUiEvent.CallPermissionResult(granted))
-            }
-
-            AppPermission.WriteCallLog -> {
-                viewModel.onEvent(RecentsUiEvent.WriteCallLogPermissionResult(granted))
-            }
-
-            AppPermission.WriteContacts,
-            AppPermission.PostNotifications,
-            AppPermission.DefaultDialerRole -> Unit
+            AppPermission.ReadPhoneState,
+            AppPermission.PostNotifications -> Unit
         }
 
         accessViewModel.refresh()
@@ -116,19 +106,6 @@ fun RecentsRoute(
 
     Box(modifier = Modifier.fillMaxSize()) {
         when {
-            !state.isDefaultDialer -> {
-                PermissionGate(
-                    title = "Default dialer required",
-                    description = "Recents are available only when this app is set as the default dialer.",
-                    onRequest = {
-                        requester.request(AppPermission.DefaultDialerRole)
-                    },
-                    onOpenSettings = {
-                        openAppSettings(context)
-                    }
-                )
-            }
-
             !state.hasReadCallLogPermission -> {
                 PermissionGate(
                     title = "Call history access required",
@@ -146,7 +123,6 @@ fun RecentsRoute(
                 RecentsScreen(
                     contentPadding = contentPadding,
                     state = state,
-                    onCallClick = { viewModel.onEvent(RecentsUiEvent.CallClicked(it)) },
                     onFilterSelected = { viewModel.onEvent(RecentsUiEvent.FilterSelected(it)) },
                     onOpenContactDetail = { entry ->
                         viewModel.onEvent(RecentsUiEvent.OpenContactDetailRequested(entry.number))
@@ -169,13 +145,6 @@ fun RecentsRoute(
                     onExportToTimesmith = { entries ->
                         viewModel.onEvent(RecentsUiEvent.ExportToTimesmithRequested(entries))
                     },
-                    onDeleteRecentGroup = { entries ->
-                        viewModel.onEvent(
-                            RecentsUiEvent.DeleteRecentGroupRequested(
-                                callLogIds = entries.map { it.id }
-                            )
-                        )
-                    },
                     onLoadMoreClick = {
                         viewModel.onEvent(RecentsUiEvent.LoadMoreClicked)
                     },
@@ -183,18 +152,6 @@ fun RecentsRoute(
                 )
             }
         }
-    }
-
-    if (state.showSimPicker) {
-        SimPickerBottomSheet(
-            options = state.simOptions,
-            onDismiss = {
-                viewModel.onEvent(RecentsUiEvent.SimPickerDismissed)
-            },
-            onSelect = { account ->
-                viewModel.onEvent(RecentsUiEvent.SimSelected(account))
-            }
-        )
     }
 }
 
