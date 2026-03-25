@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.features.timetracking.export.ui
 
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -7,14 +8,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
@@ -30,6 +29,10 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -55,7 +58,15 @@ fun TimesmithCallExportScreen(
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
-                title = { Text("Export call to Timesmith") },
+                title = {
+                    Text(
+                        if (state.isGroupExport) {
+                            "Export calls to Timesmith"
+                        } else {
+                            "Export call to Timesmith"
+                        }
+                    )
+                },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
@@ -104,15 +115,34 @@ fun TimesmithCallExportScreen(
                         .verticalScroll(rememberScrollState()),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    ReadOnlyField(
-                        label = "Number",
-                        value = state.number.ifBlank { "Unknown number" }
-                    )
-
-                    if (state.displayName.isNotBlank()) {
+                    if (state.isGroupExport) {
+                        ExportGroupSummary(state = state)
+                    } else {
                         ReadOnlyField(
-                            label = "Contact",
-                            value = state.displayName
+                            label = "Number",
+                            value = state.number.ifBlank { "Unknown number" }
+                        )
+
+                        if (state.displayName.isNotBlank()) {
+                            ReadOnlyField(
+                                label = "Contact",
+                                value = state.displayName
+                            )
+                        }
+
+                        ReadOnlyField(
+                            label = "Start",
+                            value = state.startLabel
+                        )
+
+                        ReadOnlyField(
+                            label = "End",
+                            value = state.endLabel
+                        )
+
+                        ReadOnlyField(
+                            label = "Duration",
+                            value = state.durationLabel
                         )
                     }
 
@@ -121,16 +151,6 @@ fun TimesmithCallExportScreen(
                         onValueChange = onDescriptionChanged,
                         label = { Text("Description") },
                         modifier = Modifier.fillMaxWidth()
-                    )
-
-                    ReadOnlyField(
-                        label = "Start",
-                        value = state.startLabel
-                    )
-
-                    ReadOnlyField(
-                        label = "End",
-                        value = state.endLabel
                     )
 
                     HorizontalDivider()
@@ -142,31 +162,103 @@ fun TimesmithCallExportScreen(
 
                     ProjectSection(
                         selectedProjectId = state.selectedProjectId,
-                        availableProjectIds = state.availableProjects.map { it.id }.toSet(),
                         projects = state.availableProjects,
                         onProjectSelected = onProjectSelected
                     )
 
                     TagsSection(
                         selectedTagIds = state.selectedTagIds,
-                        availableTagIds = state.availableTags.map { it.id }.toSet(),
                         tags = state.availableTags,
                         onTagToggled = onTagToggled
                     )
 
                     Button(
                         onClick = onSaveClick,
-                        enabled = !state.isSaving,
+                        enabled = !state.isSaving && state.pendingCallsCount > 0,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         if (state.isSaving) {
                             CircularProgressIndicator()
                         } else {
-                            Text("Export")
+                            Text(
+                                when {
+                                    state.isGroupExport && state.pendingCallsCount > 0 ->
+                                        "Export ${state.pendingCallsCount} calls"
+                                    state.isGroupExport ->
+                                        "All calls already exported"
+                                    else ->
+                                        "Export"
+                                }
+                            )
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ExportGroupSummary(
+    state: TimesmithCallExportUiState
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Group summary",
+                style = MaterialTheme.typography.titleMedium
+            )
+
+            ReadOnlyField(
+                label = "Calls in group",
+                value = state.totalCallsCount.toString()
+            )
+
+            ReadOnlyField(
+                label = "Calls to export now",
+                value = state.pendingCallsCount.toString()
+            )
+
+            if (state.alreadyExportedCallsCount > 0) {
+                ReadOnlyField(
+                    label = "Already exported",
+                    value = state.alreadyExportedCallsCount.toString()
+                )
+            }
+
+            ReadOnlyField(
+                label = "Number",
+                value = state.number.ifBlank { "Multiple numbers" }
+            )
+
+            if (state.displayName.isNotBlank()) {
+                ReadOnlyField(
+                    label = "Contact",
+                    value = state.displayName
+                )
+            }
+
+            ReadOnlyField(
+                label = "First call",
+                value = state.startLabel
+            )
+
+            ReadOnlyField(
+                label = "Last call",
+                value = state.endLabel
+            )
+
+            ReadOnlyField(
+                label = "Total duration",
+                value = state.durationLabel
+            )
         }
     }
 }
@@ -180,8 +272,8 @@ private fun ReadOnlyField(
         value = value,
         onValueChange = {},
         label = { Text(label) },
-        readOnly = true,
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier.fillMaxWidth(),
+        readOnly = true
     )
 }
 
@@ -190,45 +282,30 @@ private fun BillableSection(
     billable: Boolean,
     onBillableChanged: (Boolean) -> Unit
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        Text(
-            text = "Billing",
-            style = MaterialTheme.typography.titleMedium
-        )
-
-        androidx.compose.foundation.layout.Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Text(
-                text = if (billable) "Billable" else "Non-billable",
-                modifier = Modifier.weight(1f)
-            )
-
+    ListItem(
+        headlineContent = {
+            Text("Billable")
+        },
+        supportingContent = {
+            Text("Use the same billable flag for all exported entries.")
+        },
+        trailingContent = {
             Switch(
                 checked = billable,
                 onCheckedChange = onBillableChanged
             )
         }
-    }
+    )
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProjectSection(
     selectedProjectId: String?,
-    availableProjectIds: Set<String>,
     projects: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject>,
     onProjectSelected: (String?) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
-
-    val effectiveSelectedProjectId =
-        selectedProjectId?.takeIf { it in availableProjectIds }
-
-    val selectedName = projects.firstOrNull { it.id == effectiveSelectedProjectId }?.name ?: "No project"
 
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -242,8 +319,13 @@ private fun ProjectSection(
             expanded = expanded,
             onExpandedChange = { expanded = !expanded }
         ) {
+            val selectedProjectName = projects
+                .firstOrNull { it.id == selectedProjectId }
+                ?.name
+                ?: "No project"
+
             OutlinedTextField(
-                value = selectedName,
+                value = selectedProjectName,
                 onValueChange = {},
                 readOnly = true,
                 label = { Text("Project") },
@@ -251,8 +333,8 @@ private fun ProjectSection(
                     ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
                 },
                 modifier = Modifier
+                    .menuAnchor(MenuAnchorType.PrimaryNotEditable)
                     .fillMaxWidth()
-                    .menuAnchor(MenuAnchorType.PrimaryNotEditable, true)
             )
 
             ExposedDropdownMenu(
@@ -284,14 +366,11 @@ private fun ProjectSection(
 @Composable
 private fun TagsSection(
     selectedTagIds: Set<String>,
-    availableTagIds: Set<String>,
     tags: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag>,
     onTagToggled: (String) -> Unit
 ) {
-    val effectiveSelectedTagIds = selectedTagIds.filter { it in availableTagIds }.toSet()
-
     Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         Text(
             text = "Tags",
@@ -300,23 +379,28 @@ private fun TagsSection(
 
         if (tags.isEmpty()) {
             Text(
-                text = "No tags available",
+                text = "No tags available.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         } else {
-            androidx.compose.foundation.layout.Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                tags.forEach { tag ->
-                    FilterChip(
-                        selected = tag.id in effectiveSelectedTagIds,
-                        onClick = { onTagToggled(tag.id) },
-                        label = { Text(tag.name) }
-                    )
+                androidx.compose.foundation.layout.FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    tags.forEach { tag ->
+                        FilterChip(
+                            selected = selectedTagIds.contains(tag.id),
+                            onClick = { onTagToggled(tag.id) },
+                            label = { Text(tag.name) }
+                        )
+                    }
                 }
             }
         }

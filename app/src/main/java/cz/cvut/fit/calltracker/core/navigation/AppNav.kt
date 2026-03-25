@@ -227,16 +227,8 @@ fun AppNav(
                     onOpenContactDetail = { lookupKey ->
                         navController.navigate(Route.ContactDetail.create(lookupKey))
                     },
-                    onOpenTimesmithExport = { entry ->
-                        navController.navigate(
-                            Route.TimesmithCallExport.create(
-                                callLogId = entry.id,
-                                number = entry.number,
-                                displayName = entry.displayName,
-                                dateMillis = entry.dateMillis,
-                                durationSeconds = entry.durationSeconds
-                            )
-                        )
+                    onOpenTimesmithExport = { entries ->
+                        navController.navigate(Route.TimesmithCallExport.create(entries))
                     }
                 )
             }
@@ -313,11 +305,17 @@ fun AppNav(
             composable(
                 route = Route.TimesmithCallExport.route,
                 arguments = listOf(
+                    navArgument(Route.TimesmithCallExport.ARG_CALLS_PAYLOAD) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
                     navArgument(Route.TimesmithCallExport.ARG_CALL_LOG_ID) {
                         type = NavType.StringType
+                        defaultValue = ""
                     },
                     navArgument(Route.TimesmithCallExport.ARG_NUMBER) {
                         type = NavType.StringType
+                        defaultValue = ""
                     },
                     navArgument(Route.TimesmithCallExport.ARG_DISPLAY_NAME) {
                         type = NavType.StringType
@@ -325,9 +323,11 @@ fun AppNav(
                     },
                     navArgument(Route.TimesmithCallExport.ARG_DATE_MILLIS) {
                         type = NavType.LongType
+                        defaultValue = 0L
                     },
                     navArgument(Route.TimesmithCallExport.ARG_DURATION_SECONDS) {
                         type = NavType.LongType
+                        defaultValue = 0L
                     }
                 )
             ) {

@@ -10,6 +10,8 @@ import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.net.URLDecoder
+import java.nio.charset.StandardCharsets
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -19,6 +21,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import org.json.JSONArray
+import org.json.JSONObject
 
 @HiltViewModel
 class TimesmithCallExportViewModel @Inject constructor(
@@ -29,20 +33,7 @@ class TimesmithCallExportViewModel @Inject constructor(
     private val exportedCallsStore: ExportedCallsStore
 ) : ViewModel() {
 
-    private val callLogId: String =
-        savedStateHandle[Route.TimesmithCallExport.ARG_CALL_LOG_ID] ?: ""
-
-    private val number: String =
-        savedStateHandle[Route.TimesmithCallExport.ARG_NUMBER] ?: ""
-
-    private val displayName: String =
-        savedStateHandle[Route.TimesmithCallExport.ARG_DISPLAY_NAME] ?: ""
-
-    private val dateMillis: Long =
-        savedStateHandle[Route.TimesmithCallExport.ARG_DATE_MILLIS] ?: 0L
-
-    private val durationSeconds: Long =
-        savedStateHandle[Route.TimesmithCallExport.ARG_DURATION_SECONDS] ?: 0L
+    private val exportCalls: List<ExportCallItem> = parseExportCalls(savedStateHandle)
 
     private val _uiState = MutableStateFlow(TimesmithCallExportUiState())
     val uiState: StateFlow<TimesmithCallExportUiState> = _uiState.asStateFlow()
@@ -61,17 +52,41 @@ class TimesmithCallExportViewModel @Inject constructor(
                 return@launch
             }
 
-            val startMillis = dateMillis.coerceAtLeast(0L)
-            val endMillis = (dateMillis + durationSeconds.coerceAtLeast(0L) * 1000L)
-                .coerceAtLeast(startMillis)
+            val allCalls = exportCalls
+            val pendingCalls = allCalls.filterNot { exportedCallsStore.isExported(it.callLogId) }
+            val alreadyExportedCount = allCalls.size - pendingCalls.size
+
+            if (allCalls.isEmpty()) {
+                _uiState.value = TimesmithCallExportUiState(
+                    isLoading = false,
+                    errorMessage = "No call data available for export"
+                )
+                return@launch
+            }
+
+            val sortedByTime = allCalls.sortedBy { it.dateMillis }
+            val firstCall = sortedByTime.first()
+            val lastCall = sortedByTime.last()
+
+            val startMillis = firstCall.dateMillis.coerceAtLeast(0L)
+            val endMillis = (
+                    lastCall.dateMillis +
+                            lastCall.durationSeconds.coerceAtLeast(0L) * 1000L
+                    ).coerceAtLeast(startMillis)
 
             val startIso = Instant.ofEpochMilli(startMillis).toString()
             val endIso = Instant.ofEpochMilli(endMillis).toString()
 
+            val representativeNumber = resolveRepresentativeNumber(allCalls)
+            val representativeDisplayName = resolveRepresentativeDisplayName(allCalls)
+            val isGroupExport = allCalls.size > 1
+
             try {
                 val projects = timesmithRepository.getProjects()
                 val tags = timesmithRepository.getTags()
-                val mapping = matcher.resolveForNumber(number)
+                val mapping = representativeNumber
+                    ?.takeIf { it.isNotBlank() }
+                    ?.let { matcher.resolveForNumber(it) }
 
                 val selectedProjectId = mapping?.projectId ?: settings.getDefaultProject()
                 val selectedTagIds = (mapping?.tagIds ?: settings.getDefaultTags()).toSet()
@@ -79,15 +94,26 @@ class TimesmithCallExportViewModel @Inject constructor(
 
                 _uiState.value = TimesmithCallExportUiState(
                     isLoading = false,
-                    callLogId = callLogId,
-                    number = number,
-                    displayName = displayName,
-                    description = buildDescription(displayName, number),
+                    callLogId = firstCall.callLogId,
+                    number = representativeNumber.orEmpty(),
+                    displayName = representativeDisplayName.orEmpty(),
+                    description = buildDescription(
+                        isGroupExport = isGroupExport,
+                        displayName = representativeDisplayName.orEmpty(),
+                        number = representativeNumber.orEmpty()
+                    ),
                     billable = billable,
                     startTimeIso = startIso,
                     endTimeIso = endIso,
                     startLabel = formatDateTime(startMillis),
                     endLabel = formatDateTime(endMillis),
+                    durationLabel = formatDuration(
+                        sortedByTime.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+                    ),
+                    isGroupExport = isGroupExport,
+                    totalCallsCount = allCalls.size,
+                    pendingCallsCount = pendingCalls.size,
+                    alreadyExportedCallsCount = alreadyExportedCount,
                     selectedProjectId = selectedProjectId,
                     selectedTagIds = selectedTagIds,
                     availableProjects = projects,
@@ -96,15 +122,26 @@ class TimesmithCallExportViewModel @Inject constructor(
             } catch (_: Exception) {
                 _uiState.value = TimesmithCallExportUiState(
                     isLoading = false,
-                    callLogId = callLogId,
-                    number = number,
-                    displayName = displayName,
-                    description = buildDescription(displayName, number),
+                    callLogId = firstCall.callLogId,
+                    number = representativeNumber.orEmpty(),
+                    displayName = representativeDisplayName.orEmpty(),
+                    description = buildDescription(
+                        isGroupExport = isGroupExport,
+                        displayName = representativeDisplayName.orEmpty(),
+                        number = representativeNumber.orEmpty()
+                    ),
                     billable = settings.isDefaultBillable(),
                     startTimeIso = startIso,
                     endTimeIso = endIso,
                     startLabel = formatDateTime(startMillis),
                     endLabel = formatDateTime(endMillis),
+                    durationLabel = formatDuration(
+                        sortedByTime.sumOf { it.durationSeconds.coerceAtLeast(0L) }
+                    ),
+                    isGroupExport = isGroupExport,
+                    totalCallsCount = allCalls.size,
+                    pendingCallsCount = pendingCalls.size,
+                    alreadyExportedCallsCount = alreadyExportedCount,
                     selectedProjectId = settings.getDefaultProject(),
                     selectedTagIds = settings.getDefaultTags().toSet(),
                     errorMessage = "Failed to load Timesmith data"
@@ -126,11 +163,16 @@ class TimesmithCallExportViewModel @Inject constructor(
     }
 
     fun onTagToggled(tagId: String) {
-        val current = _uiState.value.selectedTagIds.toMutableSet()
-        if (!current.add(tagId)) {
-            current.remove(tagId)
+        val current = _uiState.value
+        val updated = current.selectedTagIds.toMutableSet()
+
+        if (updated.contains(tagId)) {
+            updated.remove(tagId)
+        } else {
+            updated.add(tagId)
         }
-        _uiState.value = _uiState.value.copy(selectedTagIds = current)
+
+        _uiState.value = current.copy(selectedTagIds = updated)
     }
 
     fun onErrorMessageShown() {
@@ -154,37 +196,281 @@ class TimesmithCallExportViewModel @Inject constructor(
         if (state.isSaving) return
 
         viewModelScope.launch {
-            _uiState.value = state.copy(isSaving = true, errorMessage = null)
+            _uiState.value = state.copy(
+                isSaving = true,
+                errorMessage = null,
+                savedMessage = null
+            )
 
-            try {
-                val created = timesmithRepository.createTimeEntry(
-                    UpdateTimesmithTimeEntryRequest(
-                        description = state.description.ifBlank { buildDescription(state.displayName, state.number) },
-                        billable = state.billable,
-                        startTime = state.startTimeIso,
-                        endTime = state.endTimeIso,
-                        projectId = state.selectedProjectId,
-                        tagIds = state.selectedTagIds.toList()
+            val callsToExport = exportCalls.filterNot { exportedCallsStore.isExported(it.callLogId) }
+
+            if (callsToExport.isEmpty()) {
+                _uiState.value = _uiState.value.copy(
+                    isSaving = false,
+                    savedMessage = if (state.isGroupExport) {
+                        "All calls in this group are already exported"
+                    } else {
+                        "This call is already exported"
+                    }
+                )
+                return@launch
+            }
+
+            val createdEntries = LinkedHashMap<String, String>()
+            var failedCount = 0
+
+            callsToExport.forEach { call ->
+                try {
+                    val startMillis = call.dateMillis.coerceAtLeast(0L)
+                    val endMillis = (
+                            call.dateMillis +
+                                    call.durationSeconds.coerceAtLeast(0L) * 1000L
+                            ).coerceAtLeast(startMillis)
+
+                    val created = timesmithRepository.createTimeEntry(
+                        UpdateTimesmithTimeEntryRequest(
+                            description = state.description.ifBlank {
+                                buildSingleCallDescription(
+                                    displayName = call.displayName,
+                                    number = call.number
+                                )
+                            },
+                            billable = state.billable,
+                            startTime = Instant.ofEpochMilli(startMillis).toString(),
+                            endTime = Instant.ofEpochMilli(endMillis).toString(),
+                            projectId = state.selectedProjectId,
+                            tagIds = state.selectedTagIds.toList()
+                        )
                     )
-                )
 
-                exportedCallsStore.markExported(state.callLogId, created.id)
+                    createdEntries[call.callLogId] = created.id
+                } catch (_: Exception) {
+                    failedCount++
+                }
+            }
 
-                _uiState.value = _uiState.value.copy(
-                    isSaving = false,
-                    savedMessage = "Call exported to Timesmith",
-                    saveCompleted = true
-                )
-            } catch (_: Exception) {
-                _uiState.value = _uiState.value.copy(
-                    isSaving = false,
-                    errorMessage = "Failed to export call to Timesmith"
-                )
+            if (createdEntries.isNotEmpty()) {
+                exportedCallsStore.markExported(createdEntries)
+
+                exportCalls
+                    .map { it.number.trim() }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+                    .forEach { number ->
+                        matcher.saveMapping(
+                            number = number,
+                            projectId = state.selectedProjectId,
+                            tagIds = state.selectedTagIds.toList(),
+                            billable = state.billable
+                        )
+                    }
+            }
+
+            val successCount = createdEntries.size
+            val newPendingCount = (state.pendingCallsCount - successCount).coerceAtLeast(0)
+            val newAlreadyExportedCount = state.alreadyExportedCallsCount + successCount
+
+            when {
+                successCount > 0 && failedCount == 0 -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSaving = false,
+                        pendingCallsCount = newPendingCount,
+                        alreadyExportedCallsCount = newAlreadyExportedCount,
+                        savedMessage = if (state.isGroupExport) {
+                            "$successCount calls exported to Timesmith"
+                        } else {
+                            "Call exported to Timesmith"
+                        },
+                        saveCompleted = true
+                    )
+                }
+
+                successCount > 0 -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSaving = false,
+                        pendingCallsCount = newPendingCount,
+                        alreadyExportedCallsCount = newAlreadyExportedCount,
+                        savedMessage = "$successCount calls exported to Timesmith",
+                        errorMessage = "Failed to export $failedCount calls"
+                    )
+                }
+
+                else -> {
+                    _uiState.value = _uiState.value.copy(
+                        isSaving = false,
+                        errorMessage = if (state.isGroupExport) {
+                            "Failed to export calls to Timesmith"
+                        } else {
+                            "Failed to export call to Timesmith"
+                        }
+                    )
+                }
             }
         }
     }
 
-    private fun buildDescription(displayName: String, number: String): String {
+    private fun parseExportCalls(savedStateHandle: SavedStateHandle): List<ExportCallItem> {
+        val jsonPayload = listOf(
+            Route.TimesmithCallExport.ARG_CALLS_PAYLOAD,
+            "callsJson",
+            "entriesJson",
+            "callEntriesJson",
+            "calls"
+        ).firstNotNullOfOrNull { key ->
+            savedStateHandle.get<String>(key)?.takeIf { it.isNotBlank() }
+        }
+
+        if (!jsonPayload.isNullOrBlank()) {
+            parseCallsJson(jsonPayload).takeIf { it.isNotEmpty() }?.let { return it }
+        }
+
+        val callLogId: String =
+            savedStateHandle[Route.TimesmithCallExport.ARG_CALL_LOG_ID] ?: ""
+
+        val number: String =
+            savedStateHandle[Route.TimesmithCallExport.ARG_NUMBER] ?: ""
+
+        val displayName: String =
+            savedStateHandle[Route.TimesmithCallExport.ARG_DISPLAY_NAME] ?: ""
+
+        val dateMillis: Long =
+            savedStateHandle[Route.TimesmithCallExport.ARG_DATE_MILLIS] ?: 0L
+
+        val durationSeconds: Long =
+            savedStateHandle[Route.TimesmithCallExport.ARG_DURATION_SECONDS] ?: 0L
+
+        if (callLogId.isBlank() && number.isBlank() && dateMillis <= 0L) {
+            return emptyList()
+        }
+
+        return listOf(
+            ExportCallItem(
+                callLogId = callLogId,
+                number = number,
+                displayName = displayName,
+                dateMillis = dateMillis,
+                durationSeconds = durationSeconds
+            )
+        )
+    }
+
+    private fun parseCallsJson(raw: String): List<ExportCallItem> {
+        val decoded = runCatching {
+            URLDecoder.decode(raw, StandardCharsets.UTF_8.name())
+        }.getOrElse { raw }
+
+        return runCatching {
+            when {
+                decoded.trim().startsWith("[") -> parseCallArray(JSONArray(decoded))
+                decoded.trim().startsWith("{") -> {
+                    val root = JSONObject(decoded)
+                    when {
+                        root.has("entries") -> parseCallArray(root.optJSONArray("entries") ?: JSONArray())
+                        root.has("calls") -> parseCallArray(root.optJSONArray("calls") ?: JSONArray())
+                        else -> listOfNotNull(parseCallObject(root))
+                    }
+                }
+                else -> emptyList()
+            }
+        }.getOrElse {
+            emptyList()
+        }
+    }
+
+    private fun parseCallArray(array: JSONArray): List<ExportCallItem> {
+        val result = ArrayList<ExportCallItem>(array.length())
+        for (index in 0 until array.length()) {
+            val item = array.optJSONObject(index) ?: continue
+            parseCallObject(item)?.let(result::add)
+        }
+        return result
+    }
+
+    private fun parseCallObject(obj: JSONObject): ExportCallItem? {
+        val callLogId = obj.optString(Route.TimesmithCallExport.ARG_CALL_LOG_ID)
+            .ifBlank { obj.optString("id") }
+
+        val number = obj.optString(Route.TimesmithCallExport.ARG_NUMBER)
+            .ifBlank { obj.optString("phoneNumber") }
+
+        val displayName = obj.optString(Route.TimesmithCallExport.ARG_DISPLAY_NAME)
+            .ifBlank { obj.optString("name") }
+            .ifBlank { obj.optString("contactName") }
+
+        val dateMillis = when {
+            obj.has(Route.TimesmithCallExport.ARG_DATE_MILLIS) ->
+                obj.optLong(Route.TimesmithCallExport.ARG_DATE_MILLIS)
+            obj.has("startMillis") ->
+                obj.optLong("startMillis")
+            obj.has("date") ->
+                obj.optLong("date")
+            else -> 0L
+        }
+
+        val durationSeconds = when {
+            obj.has(Route.TimesmithCallExport.ARG_DURATION_SECONDS) ->
+                obj.optLong(Route.TimesmithCallExport.ARG_DURATION_SECONDS)
+            obj.has("duration") ->
+                obj.optLong("duration")
+            obj.has("seconds") ->
+                obj.optLong("seconds")
+            else -> 0L
+        }
+
+        if (callLogId.isBlank() && number.isBlank() && dateMillis <= 0L) return null
+
+        return ExportCallItem(
+            callLogId = callLogId,
+            number = number,
+            displayName = displayName,
+            dateMillis = dateMillis,
+            durationSeconds = durationSeconds
+        )
+    }
+
+    private fun resolveRepresentativeNumber(calls: List<ExportCallItem>): String? {
+        val uniqueNumbers = calls.map { it.number.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        return when {
+            uniqueNumbers.isEmpty() -> null
+            uniqueNumbers.size == 1 -> uniqueNumbers.first()
+            else -> null
+        }
+    }
+
+    private fun resolveRepresentativeDisplayName(calls: List<ExportCallItem>): String? {
+        val uniqueNames = calls.map { it.displayName.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+
+        return when {
+            uniqueNames.isEmpty() -> null
+            uniqueNames.size == 1 -> uniqueNames.first()
+            else -> null
+        }
+    }
+
+    private fun buildDescription(
+        isGroupExport: Boolean,
+        displayName: String,
+        number: String
+    ): String {
+        return when {
+            isGroupExport && displayName.isNotBlank() -> "Calls - $displayName"
+            isGroupExport && number.isNotBlank() -> "Calls - $number"
+            isGroupExport -> "Calls"
+            displayName.isNotBlank() -> "Call - $displayName"
+            number.isNotBlank() -> "Call - $number"
+            else -> "Call"
+        }
+    }
+
+    private fun buildSingleCallDescription(
+        displayName: String,
+        number: String
+    ): String {
         return when {
             displayName.isNotBlank() -> "Call - $displayName"
             number.isNotBlank() -> "Call - $number"
@@ -205,4 +491,25 @@ class TimesmithCallExportViewModel @Inject constructor(
             Instant.ofEpochMilli(epochMillis).toString()
         }
     }
+
+    private fun formatDuration(durationSeconds: Long): String {
+        val safeDuration = durationSeconds.coerceAtLeast(0L)
+        val hours = safeDuration / 3600
+        val minutes = (safeDuration % 3600) / 60
+        val seconds = safeDuration % 60
+
+        return when {
+            hours > 0 -> "${hours}h ${minutes}m ${seconds}s"
+            minutes > 0 -> "${minutes}m ${seconds}s"
+            else -> "${seconds}s"
+        }
+    }
+
+    private data class ExportCallItem(
+        val callLogId: String,
+        val number: String,
+        val displayName: String,
+        val dateMillis: Long,
+        val durationSeconds: Long
+    )
 }

@@ -138,14 +138,16 @@ class RecentsViewModel @Inject constructor(
             }
 
             is RecentsUiEvent.ExportToTimesmithRequested -> {
-                val entry = event.entry
-                if (entry.id.isBlank()) {
+                val entries = event.entries
+                    .filter { it.id.isNotBlank() }
+
+                if (entries.isEmpty()) {
                     _state.update { it.copy(message = "Recent entry not available") }
                     return
                 }
 
                 viewModelScope.launch {
-                    _effects.send(RecentsUiEffect.OpenTimesmithExport(entry))
+                    _effects.send(RecentsUiEffect.OpenTimesmithExport(entries))
                 }
             }
 

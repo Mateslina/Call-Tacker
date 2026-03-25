@@ -38,7 +38,7 @@ import cz.cvut.fit.calltracker.features.recents.presentation.RecentsViewModel
 fun RecentsRoute(
     contentPadding: PaddingValues,
     onOpenContactDetail: (String) -> Unit,
-    onOpenTimesmithExport: (CallLogEntry) -> Unit,
+    onOpenTimesmithExport: (List<CallLogEntry>) -> Unit,
     viewModel: RecentsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsState()
@@ -108,7 +108,7 @@ fun RecentsRoute(
                 }
 
                 is RecentsUiEffect.OpenTimesmithExport -> {
-                    onOpenTimesmithExport(effect.entry)
+                    onOpenTimesmithExport(effect.entries)
                 }
             }
         }
@@ -166,8 +166,8 @@ fun RecentsRoute(
                     onBlockNumber = { number ->
                         blockNumber(context, number)
                     },
-                    onExportToTimesmith = { entry ->
-                        viewModel.onEvent(RecentsUiEvent.ExportToTimesmithRequested(entry))
+                    onExportToTimesmith = { entries ->
+                        viewModel.onEvent(RecentsUiEvent.ExportToTimesmithRequested(entries))
                     },
                     onDeleteRecentGroup = { entries ->
                         viewModel.onEvent(

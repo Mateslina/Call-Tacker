@@ -20,6 +20,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -33,6 +34,11 @@ import cz.cvut.fit.calltracker.features.recents.presentation.RecentsFilter
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiState
 import cz.cvut.fit.calltracker.features.recents.presentation.buildRecentSections
 
+private sealed interface SelectedRecentSheetTarget {
+    data class Group(val group: GroupedRecentCall) : SelectedRecentSheetTarget
+    data class Entry(val entry: CallLogEntry) : SelectedRecentSheetTarget
+}
+
 @Composable
 fun RecentsScreen(
     contentPadding: PaddingValues,
@@ -45,13 +51,14 @@ fun RecentsScreen(
     onCopyNumber: (String) -> Unit,
     onSendSms: (String) -> Unit,
     onBlockNumber: (String) -> Unit,
-    onExportToTimesmith: (CallLogEntry) -> Unit,
+    onExportToTimesmith: (List<CallLogEntry>) -> Unit,
     onDeleteRecentGroup: (List<CallLogEntry>) -> Unit,
     onLoadMoreClick: () -> Unit,
     onMessageShown: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
-    var selectedGroup by remember { mutableStateOf<GroupedRecentCall?>(null) }
+    val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
+    var selectedSheetTarget by remember { mutableStateOf<SelectedRecentSheetTarget?>(null) }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -143,11 +150,22 @@ fun RecentsScreen(
                             items = section.items,
                             key = { it.key }
                         ) { row ->
-                            RecentCallCard(
+                            val isExpanded = expandedGroups[row.key] == true
+
+                            RecentCallGroupCard(
                                 row = row,
+                                isExpanded = isExpanded,
                                 isExported = row.entries.any { it.id in state.exportedCallLogIds },
-                                onClick = { selectedGroup = row },
-                                onCallClick = { onCallClick(row.primaryEntry.number) }
+                                exportedCallLogIds = state.exportedCallLogIds,
+                                onToggleExpanded = {
+                                    expandedGroups[row.key] = !isExpanded
+                                },
+                                onGroupActionsClick = {
+                                    selectedSheetTarget = SelectedRecentSheetTarget.Group(row)
+                                },
+                                onEntryClick = { entry ->
+                                    selectedSheetTarget = SelectedRecentSheetTarget.Entry(entry)
+                                }
                             )
                         }
                     }
@@ -166,45 +184,111 @@ fun RecentsScreen(
         }
     }
 
-    selectedGroup?.let { group ->
-        val entry = group.primaryEntry
+    when (val target = selectedSheetTarget) {
+        is SelectedRecentSheetTarget.Group -> {
+            val group = target.group
+            val entry = group.primaryEntry
 
-        RecentEntryActionsSheet(
-            entry = entry,
-            groupCount = group.count,
-            onDismiss = { selectedGroup = null },
-            onOpenContactDetail = {
-                selectedGroup = null
-                onOpenContactDetail(entry)
-            },
-            onCreateContact = {
-                selectedGroup = null
-                onCreateContact(entry.number)
-            },
-            onAddToExistingContact = {
-                selectedGroup = null
-                onAddToExistingContact(entry.number)
-            },
-            onCopyNumber = {
-                selectedGroup = null
-                onCopyNumber(entry.number)
-            },
-            onSendSms = {
-                selectedGroup = null
-                onSendSms(entry.number)
-            },
-            onBlockNumber = {
-                selectedGroup = null
-                onBlockNumber(entry.number)
-            },
-            onExportToTimesmith = {
-                selectedGroup = null
-                onExportToTimesmith(entry)
-            },
-            onDeleteRecent = {
-                selectedGroup = null
-                onDeleteRecentGroup(group.entries)
-            }
-        )
+            RecentEntryActionsSheet(
+                entry = entry,
+                titleOverride = if (group.count > 1) "Group actions" else null,
+                subtitleOverride = if (group.count > 1) {
+                    "${group.count} calls • ${formatDuration(group.totalDurationSeconds)} total"
+                } else {
+                    null
+                },
+                exportLabel = if (group.count > 1) "Export whole group to Timesmith" else "Export to Timesmith",
+                deleteLabel = if (group.count > 1) "Delete group from recents" else "Delete from recents",
+                onDismiss = { selectedSheetTarget = null },
+                onOpenContactDetail = {
+                    selectedSheetTarget = null
+                    onOpenContactDetail(entry)
+                },
+                onCreateContact = {
+                    selectedSheetTarget = null
+                    onCreateContact(entry.number)
+                },
+                onAddToExistingContact = {
+                    selectedSheetTarget = null
+                    onAddToExistingContact(entry.number)
+                },
+                onCopyNumber = {
+                    selectedSheetTarget = null
+                    onCopyNumber(entry.number)
+                },
+                onSendSms = {
+                    selectedSheetTarget = null
+                    onSendSms(entry.number)
+                },
+                onBlockNumber = {
+                    selectedSheetTarget = null
+                    onBlockNumber(entry.number)
+                },
+                onExportToTimesmith = {
+                    selectedSheetTarget = null
+                    onExportToTimesmith(group.entries)
+                },
+                onDeleteRecent = {
+                    selectedSheetTarget = null
+                    onDeleteRecentGroup(group.entries)
+                }
+            )
+        }
+
+        is SelectedRecentSheetTarget.Entry -> {
+            val entry = target.entry
+
+            RecentEntryActionsSheet(
+                entry = entry,
+                onDismiss = { selectedSheetTarget = null },
+                onOpenContactDetail = {
+                    selectedSheetTarget = null
+                    onOpenContactDetail(entry)
+                },
+                onCreateContact = {
+                    selectedSheetTarget = null
+                    onCreateContact(entry.number)
+                },
+                onAddToExistingContact = {
+                    selectedSheetTarget = null
+                    onAddToExistingContact(entry.number)
+                },
+                onCopyNumber = {
+                    selectedSheetTarget = null
+                    onCopyNumber(entry.number)
+                },
+                onSendSms = {
+                    selectedSheetTarget = null
+                    onSendSms(entry.number)
+                },
+                onBlockNumber = {
+                    selectedSheetTarget = null
+                    onBlockNumber(entry.number)
+                },
+                onExportToTimesmith = {
+                    selectedSheetTarget = null
+                    onExportToTimesmith(listOf(entry))
+                },
+                onDeleteRecent = {
+                    selectedSheetTarget = null
+                    onDeleteRecentGroup(listOf(entry))
+                }
+            )
+        }
+
+        null -> Unit
+    }
+}
+
+private fun formatDuration(durationSeconds: Long): String {
+    val safe = durationSeconds.coerceAtLeast(0L)
+    val hours = safe / 3600
+    val minutes = (safe % 3600) / 60
+    val seconds = safe % 60
+
+    return when {
+        hours > 0 -> "${hours}h ${minutes}m ${seconds}s"
+        minutes > 0 -> "${minutes}m ${seconds}s"
+        else -> "${seconds}s"
     }
 }

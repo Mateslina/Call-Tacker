@@ -20,9 +20,26 @@ class ExportedCallsStore @Inject constructor(
             .apply()
     }
 
+    fun markExported(entries: Map<String, String>) {
+        if (entries.isEmpty()) return
+
+        val editor = prefs.edit()
+        entries.forEach { (callLogId, timeEntryId) ->
+            if (callLogId.isNotBlank()) {
+                editor.putString(exportKey(callLogId), timeEntryId)
+            }
+        }
+        editor.apply()
+    }
+
     fun isExported(callLogId: String): Boolean {
         if (callLogId.isBlank()) return false
         return prefs.contains(exportKey(callLogId))
+    }
+
+    fun getExportedTimeEntryId(callLogId: String): String? {
+        if (callLogId.isBlank()) return null
+        return prefs.getString(exportKey(callLogId), null)
     }
 
     fun getExportedCallLogIds(): Set<String> {

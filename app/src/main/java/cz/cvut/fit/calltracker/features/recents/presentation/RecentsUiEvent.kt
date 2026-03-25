@@ -13,7 +13,7 @@ sealed interface RecentsUiEvent {
 
     data class CallClicked(val number: String) : RecentsUiEvent
     data class OpenContactDetailRequested(val number: String) : RecentsUiEvent
-    data class ExportToTimesmithRequested(val entry: CallLogEntry) : RecentsUiEvent
+    data class ExportToTimesmithRequested(val entries: List<CallLogEntry>) : RecentsUiEvent
     data class DeleteRecentGroupRequested(val callLogIds: List<String>) : RecentsUiEvent
     data object LoadMoreClicked : RecentsUiEvent
 
