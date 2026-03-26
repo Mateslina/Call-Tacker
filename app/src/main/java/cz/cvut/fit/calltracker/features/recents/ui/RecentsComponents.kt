@@ -32,10 +32,12 @@ import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,6 +45,7 @@ import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -95,24 +98,54 @@ private val SideGap = 16.dp
 @Composable
 internal fun RecentsTopSection(
     state: RecentsUiState,
+    onOpenSettings: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onDirectionFilterSelected: (CallDirectionFilter) -> Unit,
     onExportFilterSelected: (ExportStatusFilter) -> Unit
 ) {
+    val textFieldColors = OutlinedTextFieldDefaults.colors(
+        focusedBorderColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+        focusedLabelColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+        unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+        cursorColor = MaterialTheme.colorScheme.onSurface,
+        focusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedLeadingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedTrailingIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+        unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
     Column(
         modifier = Modifier.padding(bottom = 8.dp)
     ) {
-        Text(
-            text = "Recents",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.Top
+        ) {
+            Text(
+                text = "Recents",
+                style = MaterialTheme.typography.headlineMedium,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+
+            IconButton(onClick = onOpenSettings) {
+                Icon(
+                    imageVector = Icons.Default.Settings,
+                    contentDescription = "Time tracking settings"
+                )
+            }
+        }
 
         Text(
             text = "Browse ${state.resultsCountLabel.lowercase()}",
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+            modifier = Modifier.padding(top = 2.dp, bottom = 12.dp)
         )
 
         OutlinedTextField(
@@ -121,8 +154,9 @@ internal fun RecentsTopSection(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
+            colors = textFieldColors,
             placeholder = {
-                Text("Search your calls")
+                Text("Search calls")
             },
             leadingIcon = {
                 Icon(
@@ -171,10 +205,21 @@ internal fun RecentsTopSection(
             horizontalSpacing = FilterChipSpacing
         ) {
             CallDirectionFilter.entries.forEach { filter ->
+                val selected = state.directionFilter == filter
+
                 FilterChip(
                     modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                    selected = state.directionFilter == filter,
+                    selected = selected,
                     onClick = { onDirectionFilterSelected(filter) },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLabelColor = MaterialTheme.colorScheme.surface,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.surface,
+                        containerColor = Color.Transparent,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = MaterialTheme.colorScheme.onSurface
+                    ),
                     label = {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
@@ -196,7 +241,11 @@ internal fun RecentsTopSection(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.CallReceived,
                                     contentDescription = null,
-                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -207,7 +256,11 @@ internal fun RecentsTopSection(
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Filled.CallMade,
                                     contentDescription = null,
-                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -226,10 +279,21 @@ internal fun RecentsTopSection(
             horizontalSpacing = FilterChipSpacing
         ) {
             ExportStatusFilter.entries.forEach { filter ->
+                val selected = state.exportFilter == filter
+
                 FilterChip(
                     modifier = Modifier.defaultMinSize(minHeight = 40.dp),
-                    selected = state.exportFilter == filter,
+                    selected = selected,
                     onClick = { onExportFilterSelected(filter) },
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
+                        selectedLabelColor = MaterialTheme.colorScheme.surface,
+                        selectedLeadingIconColor = MaterialTheme.colorScheme.surface,
+                        containerColor = Color.Transparent,
+                        labelColor = MaterialTheme.colorScheme.onSurface,
+                        iconColor = MaterialTheme.colorScheme.onSurface
+                    ),
                     label = {
                         Box(
                             modifier = Modifier.fillMaxWidth(),
@@ -248,7 +312,11 @@ internal fun RecentsTopSection(
                                 Icon(
                                     imageVector = Icons.Default.CloudDone,
                                     contentDescription = null,
-                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -259,7 +327,11 @@ internal fun RecentsTopSection(
                                 Icon(
                                     imageVector = Icons.Default.CloudOff,
                                     contentDescription = null,
-                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    tint = if (selected) {
+                                        MaterialTheme.colorScheme.surface
+                                    } else {
+                                        MaterialTheme.colorScheme.onSurface
+                                    },
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -346,14 +418,14 @@ internal fun EmptyRecentsState(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.primaryContainer,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.size(56.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.History,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onPrimaryContainer
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -393,14 +465,14 @@ internal fun EmptyFilteredRecentsState(
         ) {
             Surface(
                 shape = CircleShape,
-                color = MaterialTheme.colorScheme.secondaryContainer,
+                color = MaterialTheme.colorScheme.surfaceVariant,
                 modifier = Modifier.size(56.dp)
             ) {
                 Box(contentAlignment = Alignment.Center) {
                     Icon(
                         imageVector = Icons.Default.FilterList,
                         contentDescription = null,
-                        tint = MaterialTheme.colorScheme.onSecondaryContainer
+                        tint = MaterialTheme.colorScheme.onSurface
                     )
                 }
             }
@@ -578,11 +650,29 @@ private fun RecentCallListEntryCard(
                 ),
                 verticalAlignment = Alignment.Top
             ) {
-                val shouldShowLeadingSlot = leadingTopContent != null && layoutMode == RecentEntryLayoutMode.GroupSummary
+                val shouldShowLeadingSlot =
+                    leadingTopContent != null || layoutMode == RecentEntryLayoutMode.SingleCall
 
                 if (shouldShowLeadingSlot) {
                     LeadingEntrySlot(
-                        topContent = { leadingTopContent?.invoke() }
+                        topContent = {
+                            when (layoutMode) {
+                                RecentEntryLayoutMode.GroupSummary -> {
+                                    leadingTopContent?.invoke()
+                                }
+
+                                RecentEntryLayoutMode.SingleCall -> {
+                                    Column(
+                                        modifier = Modifier.height(StatusColumnHeight),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        CallTypeIcon(meta = meta)
+                                        ExportStateIcon(isExported = isExported)
+                                    }
+                                }
+                            }
+                        }
                     )
 
                     Spacer(modifier = Modifier.width(ContentGapAfterLeading))
@@ -618,27 +708,23 @@ private fun RecentCallListEntryCard(
                     )
                 }
 
-                when (layoutMode) {
-                    RecentEntryLayoutMode.SingleCall -> {
-                        Spacer(modifier = Modifier.width(SideGap))
+                Spacer(modifier = Modifier.width(SideGap))
 
-                        RightStatusColumn(
-                            topContent = {
-                                ExportStateIcon(isExported = isExported)
-                            },
-                            bottomContent = {
-                                CallTypeIcon(meta = meta)
+                Box(
+                    modifier = Modifier.align(Alignment.CenterVertically),
+                    contentAlignment = Alignment.Center
+                ) {
+                    when (layoutMode) {
+                        RecentEntryLayoutMode.SingleCall -> {
+                            IconButton(onClick = onClick) {
+                                Icon(
+                                    imageVector = Icons.Default.MoreVert,
+                                    contentDescription = "Call actions"
+                                )
                             }
-                        )
-                    }
+                        }
 
-                    RecentEntryLayoutMode.GroupSummary -> {
-                        Spacer(modifier = Modifier.width(SideGap))
-
-                        Box(
-                            modifier = Modifier.align(Alignment.CenterVertically),
-                            contentAlignment = Alignment.Center
-                        ) {
+                        RecentEntryLayoutMode.GroupSummary -> {
                             trailingContent?.invoke()
                         }
                     }
@@ -802,7 +888,7 @@ private fun ExportStateIcon(
         imageVector = if (isExported) Icons.Default.CloudDone else Icons.Default.CloudOff,
         contentDescription = if (isExported) "Exported" else "Not exported",
         tint = if (isExported) {
-            MaterialTheme.colorScheme.primary
+            MaterialTheme.colorScheme.onSurface
         } else {
             MaterialTheme.colorScheme.onSurfaceVariant
         },

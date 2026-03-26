@@ -13,6 +13,10 @@ val OutfitFontFamily = FontFamily(
     Font(R.font.outfit_semibold, FontWeight.SemiBold)
 )
 
+val JetBrainsMono = FontFamily(
+    Font(R.font.jetbrainsmono_medium, FontWeight.Medium)
+)
+
 val AppTypography = Typography(
     headlineSmall = TextStyle(
         fontFamily = OutfitFontFamily,

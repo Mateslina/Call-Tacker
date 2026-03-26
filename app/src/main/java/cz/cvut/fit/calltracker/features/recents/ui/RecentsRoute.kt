@@ -40,6 +40,7 @@ fun RecentsRoute(
     contentPadding: PaddingValues,
     onOpenContactDetail: (String) -> Unit,
     onOpenTimesmithExport: (List<CallLogEntry>) -> Unit,
+    onOpenSettings: () -> Unit,
     viewModel: RecentsViewModel = hiltViewModel()
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -149,6 +150,7 @@ fun RecentsRoute(
                     contentPadding = contentPadding,
                     state = state,
                     isTimesmithLoggedIn = isTimesmithLoggedIn,
+                    onOpenSettings = onOpenSettings,
                     onSearchQueryChanged = {
                         viewModel.onEvent(RecentsUiEvent.SearchQueryChanged(it))
                     },

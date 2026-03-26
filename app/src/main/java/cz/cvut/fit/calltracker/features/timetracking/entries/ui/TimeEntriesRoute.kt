@@ -33,6 +33,7 @@ fun TimeEntriesRoute(
         onRetry = viewModel::refresh,
         onOpenSettings = onOpenSettings,
         onOpenEntry = onOpenEntry,
-        onLoadMore = viewModel::loadMoreIfNeeded
+        onLoadMore = viewModel::loadMoreIfNeeded,
+        onSearchQueryChanged = viewModel::onSearchQueryChanged
     )
 }

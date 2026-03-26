@@ -4,6 +4,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -61,6 +62,7 @@ fun RecentsScreen(
     contentPadding: PaddingValues,
     state: RecentsUiState,
     isTimesmithLoggedIn: Boolean,
+    onOpenSettings: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onDirectionFilterSelected: (CallDirectionFilter) -> Unit,
     onExportFilterSelected: (ExportStatusFilter) -> Unit,
@@ -141,6 +143,7 @@ fun RecentsScreen(
             item(key = "top_bar") {
                 RecentsTopSection(
                     state = state,
+                    onOpenSettings = onOpenSettings,
                     onSearchQueryChanged = onSearchQueryChanged,
                     onDirectionFilterSelected = onDirectionFilterSelected,
                     onExportFilterSelected = onExportFilterSelected

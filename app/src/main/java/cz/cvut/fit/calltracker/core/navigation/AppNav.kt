@@ -123,14 +123,10 @@ fun AppNav() {
 
     val showBottomBar = currentRoute != Route.TimeEntryEdit.route &&
             currentRoute != Route.TimesmithCallExport.route &&
-            currentRoute != Route.TimesmithAuth.route
+            currentRoute != Route.TimesmithAuth.route &&
+            currentRoute != Route.TimeTrackingSettings.route
 
     fun navigateToTopLevel(route: Route) {
-        if (route == Route.TimeTrackingSettings && !repo.isLoggedIn()) {
-            navController.navigate(Route.TimesmithAuth.route)
-            return
-        }
-
         navController.navigate(route.route) {
             popUpTo(navController.graph.findStartDestination().id) {
                 saveState = true
@@ -173,6 +169,13 @@ fun AppNav() {
                     onOpenContactDetail = { },
                     onOpenTimesmithExport = { entries ->
                         navController.navigate(Route.TimesmithCallExport.create(entries))
+                    },
+                    onOpenSettings = {
+                        if (repo.isLoggedIn()) {
+                            navController.navigate(Route.TimeTrackingSettings.route)
+                        } else {
+                            navController.navigate(Route.TimesmithAuth.route)
+                        }
                     }
                 )
             }
@@ -227,14 +230,31 @@ fun AppNav() {
                 )
             }
 
-            composable(Route.TimesmithAuth.route) {
+            composable(
+                route = Route.TimesmithAuth.route,
+                arguments = listOf(
+                    navArgument(Route.TimesmithAuth.ARG_REDIRECT) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    }
+                )
+            ) { backStackEntry ->
+                val redirect = backStackEntry.arguments
+                    ?.getString(Route.TimesmithAuth.ARG_REDIRECT)
+                    .orEmpty()
+
                 TimesmithAuthRoute(
                     contentPadding = innerPadding,
                     showTopBar = true,
                     onBackClick = { navController.popBackStack() },
                     onLoggedIn = {
-                        navController.navigate(Route.TimeEntries.route) {
-                            popUpTo(Route.TimesmithAuth.route) { inclusive = true }
+                        if (redirect.isNotBlank()) {
+                            navController.navigate(redirect) {
+                                popUpTo(Route.TimesmithAuth.route) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        } else {
+                            navController.popBackStack()
                         }
                     }
                 )
