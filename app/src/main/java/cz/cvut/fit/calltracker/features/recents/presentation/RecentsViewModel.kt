@@ -5,11 +5,14 @@ import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.access.AppAccessManager
 import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContactByPhoneNumber
+import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
 import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -25,10 +28,11 @@ class RecentsViewModel @Inject constructor(
 ) : ViewModel() {
 
     companion object {
-        private const val PAGE_SIZE = 50
+        private const val PAGE_SIZE = 100
+        private const val SEARCH_DEBOUNCE_MS = 300L
     }
 
-    private val _state = MutableStateFlow(RecentsUiState())
+    private val _state = MutableStateFlow(RecentsUiState().withDerivedValues())
     val state: StateFlow<RecentsUiState> = _state
 
     private val _effects = Channel<RecentsUiEffect>(capacity = Channel.BUFFERED)
@@ -36,7 +40,7 @@ class RecentsViewModel @Inject constructor(
 
     private var pendingOpenContactNumber: String? = null
     private var hasLoadedOnce = false
-    private var currentLimit = PAGE_SIZE
+    private var searchJob: Job? = null
 
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
@@ -49,14 +53,12 @@ class RecentsViewModel @Inject constructor(
                 if (!access.hasReadCallLog) {
                     clearForMissingReadCallLogPermission()
                 } else {
-                    _state.update {
-                        it.copy(
-                            hasReadCallLogPermission = true
-                        )
+                    updateState {
+                        it.copy(hasReadCallLogPermission = true)
                     }
 
                     if (!hasLoadedOnce || _state.value.items.isEmpty()) {
-                        load(limit = PAGE_SIZE, isLoadMore = false)
+                        loadInitial()
                     }
                 }
             }
@@ -71,19 +73,17 @@ class RecentsViewModel @Inject constructor(
                     return
                 }
 
-                _state.update {
-                    it.copy(
-                        hasReadCallLogPermission = true
-                    )
+                updateState {
+                    it.copy(hasReadCallLogPermission = true)
                 }
 
-                load(limit = PAGE_SIZE, isLoadMore = false)
+                loadInitial()
             }
 
             is RecentsUiEvent.OpenContactDetailRequested -> {
                 val number = event.number.trim()
                 if (number.isBlank()) {
-                    _state.update { it.copy(message = "Phone number not available") }
+                    updateState { it.copy(message = "Phone number not available") }
                     return
                 }
 
@@ -97,11 +97,10 @@ class RecentsViewModel @Inject constructor(
             }
 
             is RecentsUiEvent.ExportToTimesmithRequested -> {
-                val entries = event.entries
-                    .filter { it.id.isNotBlank() }
+                val entries = event.entries.filter { it.id.isNotBlank() && it.durationSeconds >= 1L }
 
                 if (entries.isEmpty()) {
-                    _state.update { it.copy(message = "Recent entry not available") }
+                    updateState { it.copy(message = "Recent entry not available") }
                     return
                 }
 
@@ -110,21 +109,42 @@ class RecentsViewModel @Inject constructor(
                 }
             }
 
-            RecentsUiEvent.LoadMoreClicked -> {
-                if (_state.value.isLoading || _state.value.isLoadingMore || !_state.value.canLoadMore) {
-                    return
+            is RecentsUiEvent.SearchQueryChanged -> {
+                updateState {
+                    it.copy(searchQuery = event.query)
                 }
-                load(limit = currentLimit + PAGE_SIZE, isLoadMore = true)
+                scheduleSearchLoadIfNeeded()
             }
 
-            is RecentsUiEvent.FilterSelected -> {
-                _state.update { it.copy(selectedFilter = event.filter) }
+            is RecentsUiEvent.DirectionFilterSelected -> {
+                updateState {
+                    it.copy(directionFilter = event.filter)
+                }
+            }
+
+            is RecentsUiEvent.ExportFilterSelected -> {
+                updateState {
+                    it.copy(exportFilter = event.filter)
+                }
+            }
+
+            RecentsUiEvent.ReachedListEnd -> {
+                val current = _state.value
+                if (
+                    current.searchQuery.isBlank() &&
+                    current.hasMoreToLoad &&
+                    !current.isLoading &&
+                    !current.isLoadingMore &&
+                    !current.isSearchingAll
+                ) {
+                    loadNextPage()
+                }
             }
 
             is RecentsUiEvent.ReadContactsPermissionResult -> {
                 if (!event.granted) {
                     pendingOpenContactNumber = null
-                    _state.update { it.copy(message = "Contacts permission denied") }
+                    updateState { it.copy(message = "Contacts permission denied") }
                     return
                 }
 
@@ -132,7 +152,32 @@ class RecentsViewModel @Inject constructor(
             }
 
             RecentsUiEvent.MessageShown -> {
-                _state.update { it.copy(message = null) }
+                updateState { it.copy(message = null) }
+            }
+        }
+    }
+
+    private fun scheduleSearchLoadIfNeeded() {
+        searchJob?.cancel()
+
+        val current = _state.value
+        if (current.searchQuery.isBlank() || !current.hasMoreToLoad) {
+            updateState { it.copy(isSearchingAll = false) }
+            return
+        }
+
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+
+            val snapshot = _state.value
+            if (
+                snapshot.searchQuery.isNotBlank() &&
+                snapshot.hasMoreToLoad &&
+                !snapshot.isLoading &&
+                !snapshot.isLoadingMore &&
+                !snapshot.isSearchingAll
+            ) {
+                loadAllRemainingPagesForSearch()
             }
         }
     }
@@ -145,33 +190,32 @@ class RecentsViewModel @Inject constructor(
 
     private fun syncAccessFlags() {
         val access = accessManager.getState()
-        _state.update {
-            it.copy(
-                hasReadCallLogPermission = access.hasReadCallLog
-            )
+        updateState {
+            it.copy(hasReadCallLogPermission = access.hasReadCallLog)
         }
     }
 
     private fun refreshExportedFlags() {
-        _state.update {
-            it.copy(
-                exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
-            )
+        updateState {
+            it.copy(exportedCallLogIds = exportedCallsStore.getExportedCallLogIds())
         }
     }
 
     private fun clearForMissingReadCallLogPermission(message: String? = null) {
         hasLoadedOnce = false
-        currentLimit = PAGE_SIZE
-        _state.update {
+        searchJob?.cancel()
+
+        updateState {
             it.copy(
                 isLoading = false,
                 isLoadingMore = false,
-                canLoadMore = false,
-                loadedCount = 0,
+                isSearchingAll = false,
                 hasReadCallLogPermission = false,
                 items = emptyList(),
                 exportedCallLogIds = exportedCallsStore.getExportedCallLogIds(),
+                hasMoreToLoad = true,
+                currentOffset = 0,
+                searchQuery = "",
                 message = message
             )
         }
@@ -183,7 +227,7 @@ class RecentsViewModel @Inject constructor(
             pendingOpenContactNumber = null
 
             if (number.isNullOrBlank()) {
-                _state.update { it.copy(message = "Phone number not available") }
+                updateState { it.copy(message = "Phone number not available") }
                 return@launch
             }
 
@@ -193,53 +237,169 @@ class RecentsViewModel @Inject constructor(
                 if (contact != null) {
                     _effects.send(RecentsUiEffect.OpenContactDetail(contact.lookupKey))
                 } else {
-                    _state.update { it.copy(message = "Contact not found for this number") }
+                    updateState { it.copy(message = "Contact not found for this number") }
                 }
             } catch (_: Exception) {
-                _state.update { it.copy(message = "Failed to open contact detail") }
+                updateState { it.copy(message = "Failed to open contact detail") }
             }
         }
     }
 
-    private fun load(limit: Int, isLoadMore: Boolean) {
-        if (_state.value.isLoading || _state.value.isLoadingMore) return
+    private fun loadInitial() {
+        val current = _state.value
+        if (current.isLoading || current.isLoadingMore || current.isSearchingAll) return
 
         viewModelScope.launch {
-            if (isLoadMore) {
-                _state.update { it.copy(isLoadingMore = true, message = null) }
-            } else {
-                _state.update { it.copy(isLoading = true, message = null) }
+            updateState {
+                it.copy(
+                    isLoading = true,
+                    isLoadingMore = false,
+                    isSearchingAll = false,
+                    message = null
+                )
             }
 
             try {
-                val data = getRecentCalls(limit)
+                val data = getRecentCalls(offset = 0, limit = PAGE_SIZE)
+                val unique = data.distinctBy(CallLogEntry::id)
                 hasLoadedOnce = true
-                currentLimit = limit
 
-                _state.update {
+                updateState {
                     it.copy(
                         hasReadCallLogPermission = true,
                         isLoading = false,
                         isLoadingMore = false,
-                        items = data,
-                        loadedCount = data.size,
-                        canLoadMore = data.size >= limit,
+                        isSearchingAll = false,
+                        items = unique,
+                        currentOffset = unique.size,
+                        hasMoreToLoad = data.size == PAGE_SIZE,
+                        exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
+                    )
+                }
+
+                if (_state.value.searchQuery.isNotBlank() && _state.value.hasMoreToLoad) {
+                    scheduleSearchLoadIfNeeded()
+                }
+            } catch (_: Exception) {
+                updateState {
+                    it.copy(
+                        isLoading = false,
+                        isLoadingMore = false,
+                        isSearchingAll = false,
+                        message = "Failed to load recents"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadNextPage() {
+        val current = _state.value
+        if (
+            current.isLoading ||
+            current.isLoadingMore ||
+            current.isSearchingAll ||
+            !current.hasMoreToLoad
+        ) {
+            return
+        }
+
+        viewModelScope.launch {
+            val offset = _state.value.currentOffset
+
+            updateState {
+                it.copy(
+                    isLoadingMore = true,
+                    message = null
+                )
+            }
+
+            try {
+                val page = getRecentCalls(offset = offset, limit = PAGE_SIZE)
+
+                updateState { state ->
+                    val merged = (state.items + page).distinctBy(CallLogEntry::id)
+                    state.copy(
+                        isLoadingMore = false,
+                        items = merged,
+                        currentOffset = merged.size,
+                        hasMoreToLoad = page.size == PAGE_SIZE,
                         exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
                     )
                 }
             } catch (_: Exception) {
-                _state.update {
+                updateState {
                     it.copy(
-                        isLoading = false,
                         isLoadingMore = false,
-                        message = if (isLoadMore) {
-                            "Failed to load more recents"
-                        } else {
-                            "Failed to load recents"
-                        }
+                        message = "Failed to load more recents"
                     )
                 }
             }
+        }
+    }
+
+    private fun loadAllRemainingPagesForSearch() {
+        val current = _state.value
+        if (
+            current.isLoading ||
+            current.isSearchingAll ||
+            !current.hasMoreToLoad
+        ) {
+            return
+        }
+
+        viewModelScope.launch {
+            updateState {
+                it.copy(
+                    isSearchingAll = true,
+                    message = null
+                )
+            }
+
+            try {
+                while (true) {
+                    val snapshot = _state.value
+                    if (!snapshot.hasMoreToLoad) break
+                    if (snapshot.searchQuery.isBlank()) break
+
+                    val page = getRecentCalls(
+                        offset = snapshot.currentOffset,
+                        limit = PAGE_SIZE
+                    )
+
+                    updateState { state ->
+                        val merged = (state.items + page).distinctBy(CallLogEntry::id)
+                        state.copy(
+                            items = merged,
+                            currentOffset = merged.size,
+                            hasMoreToLoad = page.size == PAGE_SIZE,
+                            exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
+                        )
+                    }
+
+                    if (page.isEmpty()) {
+                        updateState { it.copy(hasMoreToLoad = false) }
+                        break
+                    }
+                }
+
+                updateState {
+                    it.copy(isSearchingAll = false)
+                }
+            } catch (_: Exception) {
+                updateState {
+                    it.copy(
+                        isSearchingAll = false,
+                        message = "Failed to search all calls"
+                    )
+                }
+            }
+        }
+    }
+
+    private fun updateState(transform: (RecentsUiState) -> RecentsUiState) {
+        _state.update { current ->
+            transform(current).withDerivedValues()
         }
     }
 }

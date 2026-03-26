@@ -5,15 +5,14 @@ object PhoneNumberNormalizer {
     fun normalize(number: String?): String? {
         if (number.isNullOrBlank()) return null
 
-        return number
-            .replace(" ", "")
-            .replace("-", "")
-            .replace("(", "")
-            .replace(")", "")
-            .let {
-                if (it.startsWith("+")) it
-                else it.trimStart('0')
-            }
-            .takeIf { it.isNotBlank() }
+        val digits = number.filter { it.isDigit() }
+
+        val normalized = when {
+            digits.length == 12 && digits.startsWith("420") -> digits.drop(3)
+            digits.length == 9 -> digits
+            else -> digits
+        }
+
+        return normalized.takeIf { it.isNotBlank() }
     }
 }

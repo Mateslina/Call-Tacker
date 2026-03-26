@@ -10,8 +10,11 @@ sealed interface RecentsUiEvent {
 
     data class OpenContactDetailRequested(val number: String) : RecentsUiEvent
     data class ExportToTimesmithRequested(val entries: List<CallLogEntry>) : RecentsUiEvent
-    data object LoadMoreClicked : RecentsUiEvent
 
-    data class FilterSelected(val filter: RecentsFilter) : RecentsUiEvent
+    data class SearchQueryChanged(val query: String) : RecentsUiEvent
+    data class DirectionFilterSelected(val filter: CallDirectionFilter) : RecentsUiEvent
+    data class ExportFilterSelected(val filter: ExportStatusFilter) : RecentsUiEvent
+
+    data object ReachedListEnd : RecentsUiEvent
     data object MessageShown : RecentsUiEvent
 }

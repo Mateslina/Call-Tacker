@@ -12,7 +12,48 @@ import kotlinx.coroutines.flow.asStateFlow
 data class OnboardingUiState(
     val showOnboarding: Boolean = true,
     val access: AppAccessState = AppAccessState()
-)
+) {
+    val requiredGrantedCount: Int
+        get() = listOf(
+            access.hasReadPhoneState,
+            access.hasReadCallLog
+        ).count { it }
+
+    val optionalGrantedCount: Int
+        get() = listOf(
+            access.hasReadContacts,
+            access.hasPostNotifications
+        ).count { it }
+
+    val grantedCount: Int
+        get() = requiredGrantedCount + optionalGrantedCount
+
+    val totalCount: Int
+        get() = 4
+
+    val canContinue: Boolean
+        get() = access.hasReadPhoneState && access.hasReadCallLog
+
+    val readinessTitle: String
+        get() = when {
+            access.hasReadPhoneState && access.hasReadCallLog && access.hasReadContacts ->
+                "Aplikace je připravená"
+            access.hasReadPhoneState && access.hasReadCallLog ->
+                "Základ aplikace je připraven"
+            else ->
+                "Je potřeba dokončit základní oprávnění"
+        }
+
+    val readinessDescription: String
+        get() = when {
+            access.hasReadPhoneState && access.hasReadCallLog && access.hasReadContacts ->
+                "Máš povolená všechna důležitá oprávnění pro recents, export i lepší mapování hovorů na kontakty."
+            access.hasReadPhoneState && access.hasReadCallLog ->
+                "Recents i export už budou fungovat. Přístup ke kontaktům ještě doporučujeme pro lepší přiřazování jmen a mapování."
+            else ->
+                "Pro správné fungování aplikace je potřeba povolit stav telefonu a historii hovorů."
+        }
+}
 
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(

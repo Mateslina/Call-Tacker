@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -23,6 +22,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
 import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
@@ -40,7 +40,7 @@ fun RecentsRoute(
     onOpenTimesmithExport: (List<CallLogEntry>) -> Unit,
     viewModel: RecentsViewModel = hiltViewModel()
 ) {
-    val state by viewModel.state.collectAsState()
+    val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val accessViewModel: AppAccessViewModel = hiltViewModel()
@@ -123,15 +123,14 @@ fun RecentsRoute(
                 RecentsScreen(
                     contentPadding = contentPadding,
                     state = state,
-                    onFilterSelected = { viewModel.onEvent(RecentsUiEvent.FilterSelected(it)) },
-                    onOpenContactDetail = { entry ->
-                        viewModel.onEvent(RecentsUiEvent.OpenContactDetailRequested(entry.number))
+                    onSearchQueryChanged = {
+                        viewModel.onEvent(RecentsUiEvent.SearchQueryChanged(it))
                     },
-                    onCreateContact = { number ->
-                        openCreateContact(context, number)
+                    onDirectionFilterSelected = {
+                        viewModel.onEvent(RecentsUiEvent.DirectionFilterSelected(it))
                     },
-                    onAddToExistingContact = { number ->
-                        openAddToExistingContact(context, number)
+                    onExportFilterSelected = {
+                        viewModel.onEvent(RecentsUiEvent.ExportFilterSelected(it))
                     },
                     onCopyNumber = { number ->
                         copyNumber(context, number)
@@ -139,36 +138,17 @@ fun RecentsRoute(
                     onSendSms = { number ->
                         openSms(context, number)
                     },
-                    onBlockNumber = { number ->
-                        blockNumber(context, number)
-                    },
                     onExportToTimesmith = { entries ->
                         viewModel.onEvent(RecentsUiEvent.ExportToTimesmithRequested(entries))
                     },
-                    onLoadMoreClick = {
-                        viewModel.onEvent(RecentsUiEvent.LoadMoreClicked)
+                    onReachedListEnd = {
+                        viewModel.onEvent(RecentsUiEvent.ReachedListEnd)
                     },
                     onMessageShown = { viewModel.onEvent(RecentsUiEvent.MessageShown) }
                 )
             }
         }
     }
-}
-
-private fun openCreateContact(context: Context, number: String) {
-    val intent = Intent(ContactsContract.Intents.Insert.ACTION).apply {
-        type = ContactsContract.RawContacts.CONTENT_TYPE
-        putExtra(ContactsContract.Intents.Insert.PHONE, number)
-    }
-    context.startActivity(intent)
-}
-
-private fun openAddToExistingContact(context: Context, number: String) {
-    val intent = Intent(Intent.ACTION_INSERT_OR_EDIT).apply {
-        type = ContactsContract.Contacts.CONTENT_ITEM_TYPE
-        putExtra(ContactsContract.Intents.Insert.PHONE, number)
-    }
-    context.startActivity(intent)
 }
 
 private fun openSms(context: Context, number: String) {
@@ -183,31 +163,4 @@ private fun copyNumber(context: Context, number: String) {
     val clipboard = context.getSystemService(ClipboardManager::class.java)
     clipboard?.setPrimaryClip(ClipData.newPlainText("phone_number", number))
     Toast.makeText(context, "Number copied", Toast.LENGTH_SHORT).show()
-}
-
-private fun blockNumber(context: Context, number: String) {
-    if (number.isBlank()) {
-        Toast.makeText(context, "Phone number not available", Toast.LENGTH_SHORT).show()
-        return
-    }
-
-    if (!BlockedNumberContract.canCurrentUserBlockNumbers(context)) {
-        Toast.makeText(context, "Blocking numbers is not available", Toast.LENGTH_SHORT).show()
-        return
-    }
-
-    runCatching {
-        val values = ContentValues().apply {
-            put(BlockedNumberContract.BlockedNumbers.COLUMN_ORIGINAL_NUMBER, number)
-        }
-
-        context.contentResolver.insert(
-            BlockedNumberContract.BlockedNumbers.CONTENT_URI,
-            values
-        )
-    }.onSuccess {
-        Toast.makeText(context, "Number blocked", Toast.LENGTH_SHORT).show()
-    }.onFailure {
-        Toast.makeText(context, "Failed to block number", Toast.LENGTH_SHORT).show()
-    }
 }

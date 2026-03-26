@@ -16,34 +16,49 @@ class CallLogRepositoryImpl @Inject constructor(
     private val cacheMutex = Mutex()
 
     private var cachedItems: List<CallLogEntry> = emptyList()
-    private var cachedLimit: Int = 0
     private var cachedAtMillis: Long = 0L
 
     private val cacheTtlMillis = 15_000L
 
-    override suspend fun getRecentCalls(limit: Int): List<CallLogEntry> {
+    override suspend fun getRecentCallsPage(
+        offset: Int,
+        limit: Int
+    ): List<CallLogEntry> {
         val now = System.currentTimeMillis()
 
         cacheMutex.withLock {
+            val neededSize = offset + limit
             val cacheIsFresh =
                 cachedItems.isNotEmpty() &&
-                        cachedLimit >= limit &&
+                        cachedItems.size >= neededSize &&
                         (now - cachedAtMillis) <= cacheTtlMillis
 
             if (cacheIsFresh) {
-                return cachedItems.take(limit)
+                return cachedItems.drop(offset).take(limit)
             }
         }
 
-        val fresh = ds.loadLastCalls(limit)
+        val freshPage = ds.loadCallsPage(offset = offset, limit = limit)
 
         cacheMutex.withLock {
-            cachedItems = fresh
-            cachedLimit = limit
-            cachedAtMillis = System.currentTimeMillis()
+            val prefix = if (offset <= cachedItems.size) {
+                cachedItems.take(offset)
+            } else {
+                cachedItems
+            }
+
+            val merged = buildList {
+                addAll(prefix)
+                addAll(freshPage)
+            }.distinctBy { it.id }
+
+            if (merged.size >= cachedItems.size) {
+                cachedItems = merged
+                cachedAtMillis = System.currentTimeMillis()
+            }
         }
 
-        return fresh
+        return freshPage
     }
 
     override suspend fun deleteRecentCall(callLogId: String): Boolean {
@@ -52,7 +67,6 @@ class CallLogRepositoryImpl @Inject constructor(
         if (deleted) {
             cacheMutex.withLock {
                 cachedItems = cachedItems.filterNot { it.id == callLogId }
-                cachedLimit = cachedItems.size
                 cachedAtMillis = System.currentTimeMillis()
             }
         }

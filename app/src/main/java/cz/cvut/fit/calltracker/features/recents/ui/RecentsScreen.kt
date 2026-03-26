@@ -2,6 +2,7 @@ package cz.cvut.fit.calltracker.features.recents.ui
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,11 +12,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -24,39 +31,54 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
+import cz.cvut.fit.calltracker.features.recents.presentation.CallDirectionFilter
+import cz.cvut.fit.calltracker.features.recents.presentation.ExportStatusFilter
 import cz.cvut.fit.calltracker.features.recents.presentation.GroupedRecentCall
-import cz.cvut.fit.calltracker.features.recents.presentation.RecentsFilter
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiState
 import cz.cvut.fit.calltracker.features.recents.presentation.buildRecentSections
+import cz.cvut.fit.calltracker.features.recents.presentation.formatDuration
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 
 private sealed interface SelectedRecentSheetTarget {
     data class Group(val group: GroupedRecentCall) : SelectedRecentSheetTarget
     data class Entry(val entry: CallLogEntry) : SelectedRecentSheetTarget
 }
 
+private const val INITIAL_EXPANDED_CHILDREN = 6
+private const val EXPANDED_CHILDREN_STEP = 12
+private const val EXPANSION_CHUNK_DELAY_MS = 40L
+
 @Composable
 fun RecentsScreen(
     contentPadding: PaddingValues,
     state: RecentsUiState,
-    onFilterSelected: (RecentsFilter) -> Unit,
-    onOpenContactDetail: (CallLogEntry) -> Unit,
-    onCreateContact: (String) -> Unit,
-    onAddToExistingContact: (String) -> Unit,
+    onSearchQueryChanged: (String) -> Unit,
+    onDirectionFilterSelected: (CallDirectionFilter) -> Unit,
+    onExportFilterSelected: (ExportStatusFilter) -> Unit,
     onCopyNumber: (String) -> Unit,
     onSendSms: (String) -> Unit,
-    onBlockNumber: (String) -> Unit,
     onExportToTimesmith: (List<CallLogEntry>) -> Unit,
-    onLoadMoreClick: () -> Unit,
+    onReachedListEnd: () -> Unit,
     onMessageShown: () -> Unit
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val expandedGroups = remember { mutableStateMapOf<String, Boolean>() }
+    val expandedVisibleCounts = remember { mutableStateMapOf<String, Int>() }
+    val expansionLoadingStates = remember { mutableStateMapOf<String, Boolean>() }
+    val listState = rememberLazyListState()
     var selectedSheetTarget by remember { mutableStateOf<SelectedRecentSheetTarget?>(null) }
+
+    val sections = remember(state.visibleItems) {
+        buildRecentSections(state.visibleItems)
+    }
 
     LaunchedEffect(state.message) {
         val msg = state.message ?: return@LaunchedEffect
@@ -64,14 +86,43 @@ fun RecentsScreen(
         onMessageShown()
     }
 
-    val sections = remember(state.filteredItems) {
-        buildRecentSections(state.filteredItems)
+    LaunchedEffect(
+        listState,
+        state.hasMoreToLoad,
+        state.isLoading,
+        state.isLoadingMore,
+        state.isSearchingAll,
+        state.searchQuery
+    ) {
+        snapshotFlow {
+            val info = listState.layoutInfo
+            val lastVisibleIndex = info.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val totalCount = info.totalItemsCount
+            lastVisibleIndex to totalCount
+        }
+            .map { (lastVisibleIndex, totalCount) ->
+                totalCount > 0 && lastVisibleIndex >= totalCount - 5
+            }
+            .distinctUntilChanged()
+            .collect { isNearEnd ->
+                if (
+                    isNearEnd &&
+                    state.searchQuery.isBlank() &&
+                    state.hasMoreToLoad &&
+                    !state.isLoading &&
+                    !state.isLoadingMore &&
+                    !state.isSearchingAll
+                ) {
+                    onReachedListEnd()
+                }
+            }
     }
 
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { inner ->
         LazyColumn(
+            state = listState,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inner)
@@ -82,12 +133,29 @@ fun RecentsScreen(
         ) {
             item(key = "top_bar") {
                 RecentsTopSection(
-                    selectedFilter = state.selectedFilter,
-                    onFilterSelected = onFilterSelected
+                    state = state,
+                    onSearchQueryChanged = onSearchQueryChanged,
+                    onDirectionFilterSelected = onDirectionFilterSelected,
+                    onExportFilterSelected = onExportFilterSelected
                 )
             }
 
             when {
+                !state.hasReadCallLogPermission -> {
+                    item(key = "missing_permission") {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MissingRecentsPermissionState(
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
+                    }
+                }
+
                 state.isLoading && state.items.isEmpty() -> {
                     item(key = "loading") {
                         Box(
@@ -103,30 +171,31 @@ fun RecentsScreen(
 
                 state.items.isEmpty() -> {
                     item(key = "empty_all") {
-                        EmptyRecentsState(
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 24.dp)
-                        )
+                                .padding(top = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyRecentsState(
+                                modifier = Modifier.fillMaxWidth()
+                            )
+                        }
                     }
                 }
 
-                state.filteredItems.isEmpty() -> {
+                state.visibleItems.isEmpty() -> {
                     item(key = "empty_filtered") {
-                        EmptyFilteredRecentsState(
-                            filter = state.selectedFilter,
+                        Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 24.dp)
-                        )
-                    }
-
-                    if (state.canLoadMore || state.isLoadingMore) {
-                        item(key = "load_more_filtered") {
-                            LoadMoreSection(
-                                isLoadingMore = state.isLoadingMore,
-                                loadedCount = state.loadedCount,
-                                onLoadMoreClick = onLoadMoreClick
+                                .padding(top = 24.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyFilteredRecentsState(
+                                title = state.emptyStateTitle,
+                                description = state.emptyStateDescription,
+                                modifier = Modifier.fillMaxWidth()
                             )
                         }
                     }
@@ -149,14 +218,57 @@ fun RecentsScreen(
                             key = { it.key }
                         ) { row ->
                             val isExpanded = expandedGroups[row.key] == true
+                            val visibleExpandedEntries = expandedVisibleCounts[row.key] ?: 0
+                            val isExpansionLoading = expansionLoadingStates[row.key] == true
+
+                            LaunchedEffect(row.key, isExpanded, row.entries.size) {
+                                if (!isExpanded || row.entries.size <= 1) {
+                                    expansionLoadingStates[row.key] = false
+                                    return@LaunchedEffect
+                                }
+
+                                val initialCount = minOf(INITIAL_EXPANDED_CHILDREN, row.entries.size)
+                                if ((expandedVisibleCounts[row.key] ?: 0) < initialCount) {
+                                    expandedVisibleCounts[row.key] = initialCount
+                                }
+
+                                var currentCount = expandedVisibleCounts[row.key] ?: initialCount
+                                expansionLoadingStates[row.key] = currentCount < row.entries.size
+
+                                while ((expandedGroups[row.key] == true) && currentCount < row.entries.size) {
+                                    delay(EXPANSION_CHUNK_DELAY_MS)
+                                    currentCount = minOf(
+                                        currentCount + EXPANDED_CHILDREN_STEP,
+                                        row.entries.size
+                                    )
+                                    expandedVisibleCounts[row.key] = currentCount
+                                    expansionLoadingStates[row.key] = currentCount < row.entries.size
+                                }
+
+                                expansionLoadingStates[row.key] = false
+                            }
 
                             RecentCallGroupCard(
                                 row = row,
+                                sectionTitle = section.title,
                                 isExpanded = isExpanded,
-                                isExported = row.entries.any { it.id in state.exportedCallLogIds },
+                                isExported = row.entries.all { it.id in state.exportedCallLogIds },
                                 exportedCallLogIds = state.exportedCallLogIds,
+                                visibleExpandedEntries = visibleExpandedEntries,
+                                isExpansionLoading = isExpansionLoading,
                                 onToggleExpanded = {
-                                    expandedGroups[row.key] = !isExpanded
+                                    val newExpanded = !(expandedGroups[row.key] == true)
+                                    expandedGroups[row.key] = newExpanded
+
+                                    if (newExpanded) {
+                                        expandedVisibleCounts[row.key] =
+                                            minOf(INITIAL_EXPANDED_CHILDREN, row.entries.size)
+                                        expansionLoadingStates[row.key] =
+                                            row.entries.size > INITIAL_EXPANDED_CHILDREN
+                                    } else {
+                                        expandedVisibleCounts.remove(row.key)
+                                        expansionLoadingStates.remove(row.key)
+                                    }
                                 },
                                 onGroupActionsClick = {
                                     selectedSheetTarget = SelectedRecentSheetTarget.Group(row)
@@ -168,13 +280,16 @@ fun RecentsScreen(
                         }
                     }
 
-                    if (state.canLoadMore || state.isLoadingMore) {
-                        item(key = "load_more") {
-                            LoadMoreSection(
-                                isLoadingMore = state.isLoadingMore,
-                                loadedCount = state.loadedCount,
-                                onLoadMoreClick = onLoadMoreClick
-                            )
+                    if (state.isLoadingMore) {
+                        item(key = "loading_more_footer") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator()
+                            }
                         }
                     }
                 }
@@ -195,20 +310,12 @@ fun RecentsScreen(
                 } else {
                     null
                 },
-                exportLabel = if (group.count > 1) "Export whole group to Timesmith" else "Export to Timesmith",
+                exportLabel = if (group.count > 1) {
+                    "Export whole group to Timesmith"
+                } else {
+                    "Export to Timesmith"
+                },
                 onDismiss = { selectedSheetTarget = null },
-                onOpenContactDetail = {
-                    selectedSheetTarget = null
-                    onOpenContactDetail(entry)
-                },
-                onCreateContact = {
-                    selectedSheetTarget = null
-                    onCreateContact(entry.number)
-                },
-                onAddToExistingContact = {
-                    selectedSheetTarget = null
-                    onAddToExistingContact(entry.number)
-                },
                 onCopyNumber = {
                     selectedSheetTarget = null
                     onCopyNumber(entry.number)
@@ -216,10 +323,6 @@ fun RecentsScreen(
                 onSendSms = {
                     selectedSheetTarget = null
                     onSendSms(entry.number)
-                },
-                onBlockNumber = {
-                    selectedSheetTarget = null
-                    onBlockNumber(entry.number)
                 },
                 onExportToTimesmith = {
                     selectedSheetTarget = null
@@ -234,18 +337,6 @@ fun RecentsScreen(
             RecentEntryActionsSheet(
                 entry = entry,
                 onDismiss = { selectedSheetTarget = null },
-                onOpenContactDetail = {
-                    selectedSheetTarget = null
-                    onOpenContactDetail(entry)
-                },
-                onCreateContact = {
-                    selectedSheetTarget = null
-                    onCreateContact(entry.number)
-                },
-                onAddToExistingContact = {
-                    selectedSheetTarget = null
-                    onAddToExistingContact(entry.number)
-                },
                 onCopyNumber = {
                     selectedSheetTarget = null
                     onCopyNumber(entry.number)
@@ -253,10 +344,6 @@ fun RecentsScreen(
                 onSendSms = {
                     selectedSheetTarget = null
                     onSendSms(entry.number)
-                },
-                onBlockNumber = {
-                    selectedSheetTarget = null
-                    onBlockNumber(entry.number)
                 },
                 onExportToTimesmith = {
                     selectedSheetTarget = null
@@ -269,15 +356,52 @@ fun RecentsScreen(
     }
 }
 
-private fun formatDuration(durationSeconds: Long): String {
-    val safe = durationSeconds.coerceAtLeast(0L)
-    val hours = safe / 3600
-    val minutes = (safe % 3600) / 60
-    val seconds = safe % 60
+@Composable
+private fun MissingRecentsPermissionState(
+    modifier: Modifier = Modifier
+) {
+    ElevatedCard(
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.errorContainer
+                ) {
+                    Box(
+                        modifier = Modifier.padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onErrorContainer
+                        )
+                    }
+                }
 
-    return when {
-        hours > 0 -> "${hours}h ${minutes}m ${seconds}s"
-        minutes > 0 -> "${minutes}m ${seconds}s"
-        else -> "${seconds}s"
+                Text(
+                    text = "Call history permission is required",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(top = 14.dp)
+                )
+
+                Text(
+                    text = "Recents can only be shown after granting access to call history.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+            }
+        }
     }
 }

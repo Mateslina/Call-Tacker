@@ -1,14 +1,10 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    package="cz.cvut.fit.calltracker">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cz.cvut.fit.calltracker">
 
     <uses-feature
         android:name="android.hardware.telephony"
         android:required="true" />
 
-    <uses-permission
-        android:name="android.permission.READ_CALL_LOG"
-        tools:ignore="SmsAndCallLogPolicy" />
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.READ_PHONE_STATE" />
     <uses-permission android:name="android.permission.INTERNET" />

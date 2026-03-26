@@ -12,7 +12,12 @@ class AndroidCallLogDataSource @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
-    suspend fun loadLastCalls(limit: Int): List<CallLogEntry> = withContext(Dispatchers.IO) {
+    suspend fun loadCallsPage(
+        offset: Int,
+        limit: Int
+    ): List<CallLogEntry> = withContext(Dispatchers.IO) {
+        if (limit <= 0) return@withContext emptyList()
+
         val resolver = context.contentResolver
 
         val projection = arrayOf(
@@ -29,7 +34,7 @@ class AndroidCallLogDataSource @Inject constructor(
             projection,
             null,
             null,
-            "${CallLog.Calls.DATE} DESC LIMIT $limit"
+            "${CallLog.Calls.DATE} DESC"
         ) ?: return@withContext emptyList()
 
         cursor.use { c ->
@@ -40,9 +45,13 @@ class AndroidCallLogDataSource @Inject constructor(
             val dateIdx = c.getColumnIndexOrThrow(CallLog.Calls.DATE)
             val durationIdx = c.getColumnIndexOrThrow(CallLog.Calls.DURATION)
 
+            if (offset > 0 && !c.moveToPosition(offset - 1)) {
+                return@withContext emptyList()
+            }
+
             val result = ArrayList<CallLogEntry>(limit)
 
-            while (c.moveToNext()) {
+            while (c.moveToNext() && result.size < limit) {
                 val number = c.getString(numberIdx).orEmpty()
                 val cachedName = c.getString(cachedNameIdx)?.trim().orEmpty()
 

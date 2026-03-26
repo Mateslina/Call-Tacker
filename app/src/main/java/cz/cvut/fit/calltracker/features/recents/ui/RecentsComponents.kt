@@ -1,113 +1,332 @@
 package cz.cvut.fit.calltracker.features.recents.ui
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.CallMade
+import androidx.compose.material.icons.automirrored.filled.CallReceived
 import androidx.compose.material.icons.filled.AccessTime
-import androidx.compose.material.icons.filled.Block
-import androidx.compose.material.icons.filled.Call
-import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Message
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Person
-import androidx.compose.material.icons.filled.PersonAdd
-import androidx.compose.material.icons.filled.Phone
-import androidx.compose.material3.Badge
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilledTonalIconButton
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.surfaceColorAtElevation
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
+import cz.cvut.fit.calltracker.features.recents.presentation.CallDirectionFilter
+import cz.cvut.fit.calltracker.features.recents.presentation.ExportStatusFilter
 import cz.cvut.fit.calltracker.features.recents.presentation.GroupedRecentCall
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentCallKind
-import cz.cvut.fit.calltracker.features.recents.presentation.RecentsFilter
+import cz.cvut.fit.calltracker.features.recents.presentation.RecentCallMeta
+import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiState
 import cz.cvut.fit.calltracker.features.recents.presentation.durationLabel
 import cz.cvut.fit.calltracker.features.recents.presentation.formatDuration
+import cz.cvut.fit.calltracker.features.recents.presentation.formatPhoneNumberForDisplay
 import cz.cvut.fit.calltracker.features.recents.presentation.formatRecentDate
 import cz.cvut.fit.calltracker.features.recents.presentation.recentCallMeta
 import cz.cvut.fit.calltracker.features.recents.presentation.sectionTitleForDate
 
+private enum class ConnectedCardPosition {
+    Single,
+    Top,
+    Middle,
+    Bottom
+}
+
+private enum class RecentEntryLayoutMode {
+    SingleCall,
+    GroupSummary
+}
+
+private val LeadingSlotWidth = 42.dp
+private val GroupBadgeMinHeight = 36.dp
+private val StatusColumnHeight = 84.dp
+private val StatusIconSize = 30.dp
+private val FilterChipSpacing = 8.dp
+private val CardHorizontalPadding = 24.dp
+private val ContentGapAfterLeading = 12.dp
+private val SideGap = 16.dp
+
 @Composable
 internal fun RecentsTopSection(
-    selectedFilter: RecentsFilter,
-    onFilterSelected: (RecentsFilter) -> Unit
+    state: RecentsUiState,
+    onSearchQueryChanged: (String) -> Unit,
+    onDirectionFilterSelected: (CallDirectionFilter) -> Unit,
+    onExportFilterSelected: (ExportStatusFilter) -> Unit
 ) {
     Column(
         modifier = Modifier.padding(bottom = 8.dp)
     ) {
-        Row(
+        Text(
+            text = "Recents",
+            style = MaterialTheme.typography.headlineMedium,
+            fontWeight = FontWeight.Bold
+        )
+
+        Text(
+            text = "Browse ${state.resultsCountLabel.lowercase()}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
+        )
+
+        OutlinedTextField(
+            value = state.searchQuery,
+            onValueChange = onSearchQueryChanged,
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            Column(
-                modifier = Modifier.weight(1f)
+            singleLine = true,
+            shape = RoundedCornerShape(18.dp),
+            placeholder = {
+                Text("Search your calls")
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = null
+                )
+            },
+            trailingIcon = {
+                if (state.searchQuery.isNotBlank()) {
+                    IconButton(
+                        onClick = { onSearchQueryChanged("") }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Clear search"
+                        )
+                    }
+                }
+            }
+        )
+
+        if (state.isSearchingAll) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(top = 10.dp, start = 2.dp)
             ) {
-                Text(
-                    text = "Recents",
-                    style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
+                CircularProgressIndicator(
+                    modifier = Modifier.size(14.dp),
+                    strokeWidth = 2.dp
                 )
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Text(
-                    text = "Recent activity and call history",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
+                    text = "Searching all calls…",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        EqualWidthFillRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 12.dp),
+            horizontalSpacing = FilterChipSpacing
+        ) {
+            CallDirectionFilter.entries.forEach { filter ->
+                FilterChip(
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                    selected = state.directionFilter == filter,
+                    onClick = { onDirectionFilterSelected(filter) },
+                    label = {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = when (filter) {
+                                    CallDirectionFilter.ALL -> "All"
+                                    else -> filter.label
+                                },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    leadingIcon = when (filter) {
+                        CallDirectionFilter.INCOMING -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.CallReceived,
+                                    contentDescription = null,
+                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        CallDirectionFilter.OUTGOING -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.CallMade,
+                                    contentDescription = null,
+                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        CallDirectionFilter.ALL -> null
+                    }
+                )
+            }
+        }
+
+        EqualWidthFillRow(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = 6.dp),
+            horizontalSpacing = FilterChipSpacing
+        ) {
+            ExportStatusFilter.entries.forEach { filter ->
+                FilterChip(
+                    modifier = Modifier.defaultMinSize(minHeight = 40.dp),
+                    selected = state.exportFilter == filter,
+                    onClick = { onExportFilterSelected(filter) },
+                    label = {
+                        Box(
+                            modifier = Modifier.fillMaxWidth(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = filter.label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    },
+                    leadingIcon = when (filter) {
+                        ExportStatusFilter.EXPORTED -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.CloudDone,
+                                    contentDescription = null,
+                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        ExportStatusFilter.NOT_EXPORTED -> {
+                            {
+                                Icon(
+                                    imageVector = Icons.Default.CloudOff,
+                                    contentDescription = null,
+                                    tint = if (isSystemInDarkTheme()) Color.White else Color.Black,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+
+                        ExportStatusFilter.ALL -> null
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EqualWidthFillRow(
+    modifier: Modifier = Modifier,
+    horizontalSpacing: Dp = 0.dp,
+    content: @Composable () -> Unit
+) {
+    Layout(
+        modifier = modifier,
+        content = content
+    ) { measurables, constraints ->
+        if (measurables.isEmpty()) {
+            layout(constraints.minWidth, 0) {}
+        } else {
+            val spacingPx = horizontalSpacing.roundToPx()
+            val childCount = measurables.size
+            val totalSpacing = spacingPx * (childCount - 1)
+            val availableWidth = (constraints.maxWidth - totalSpacing).coerceAtLeast(0)
+
+            val minChildWidths = measurables.map { measurable ->
+                measurable.maxIntrinsicWidth(constraints.maxHeight).coerceAtLeast(0)
+            }
+
+            val minRequiredWidth = minChildWidths.sum()
+            val extraWidth = (availableWidth - minRequiredWidth).coerceAtLeast(0)
+            val extraPerChild = if (childCount > 0) extraWidth / childCount else 0
+            val remainder = if (childCount > 0) extraWidth % childCount else 0
+
+            val childWidths = minChildWidths.mapIndexed { index, minWidth ->
+                minWidth + extraPerChild + if (index < remainder) 1 else 0
+            }
+
+            val placeables = measurables.mapIndexed { index, measurable ->
+                measurable.measure(
+                    constraints.copy(
+                        minWidth = childWidths[index],
+                        maxWidth = childWidths[index]
+                    )
                 )
             }
 
-            RecentsFilterButton(
-                selectedFilter = selectedFilter,
-                onFilterSelected = onFilterSelected
-            )
-        }
+            val rowHeight = placeables.maxOfOrNull { it.height } ?: 0
 
-        SelectedFilterPill(
-            filter = selectedFilter,
-            modifier = Modifier.padding(top = 12.dp)
-        )
+            layout(constraints.maxWidth, rowHeight) {
+                var x = 0
+                placeables.forEachIndexed { index, placeable ->
+                    val y = (rowHeight - placeable.height) / 2
+                    placeable.placeRelative(x, y)
+                    x += placeable.width
+                    if (index != placeables.lastIndex) {
+                        x += spacingPx
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -120,7 +339,9 @@ internal fun EmptyRecentsState(
         shape = RoundedCornerShape(28.dp)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
@@ -145,7 +366,7 @@ internal fun EmptyRecentsState(
             )
 
             Text(
-                text = "Your recent calls will appear here.",
+                text = "Your recent connected calls will appear here.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
@@ -156,7 +377,8 @@ internal fun EmptyRecentsState(
 
 @Composable
 internal fun EmptyFilteredRecentsState(
-    filter: RecentsFilter,
+    title: String,
+    description: String,
     modifier: Modifier = Modifier
 ) {
     ElevatedCard(
@@ -164,7 +386,9 @@ internal fun EmptyFilteredRecentsState(
         shape = RoundedCornerShape(28.dp)
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 24.dp, vertical = 28.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 24.dp, vertical = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
@@ -182,14 +406,14 @@ internal fun EmptyFilteredRecentsState(
             }
 
             Text(
-                text = "No ${filter.label.lowercase()} calls",
+                text = title,
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.padding(top = 14.dp)
             )
 
             Text(
-                text = "Choose another filter to see more call history.",
+                text = description,
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.padding(top = 6.dp)
@@ -199,41 +423,105 @@ internal fun EmptyFilteredRecentsState(
 }
 
 @Composable
-internal fun RecentsFilterButton(
-    selectedFilter: RecentsFilter,
-    onFilterSelected: (RecentsFilter) -> Unit
+internal fun RecentCallGroupCard(
+    row: GroupedRecentCall,
+    sectionTitle: String,
+    isExpanded: Boolean,
+    isExported: Boolean,
+    exportedCallLogIds: Set<String>,
+    visibleExpandedEntries: Int,
+    isExpansionLoading: Boolean,
+    onToggleExpanded: () -> Unit,
+    onGroupActionsClick: () -> Unit,
+    onEntryClick: (CallLogEntry) -> Unit
 ) {
-    var expanded by remember { mutableStateOf(false) }
+    val primary = row.primaryEntry
+    val groupExpanded = isExpanded && row.entries.size > 1
 
-    Box {
-        FilledTonalIconButton(
-            onClick = { expanded = true }
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilterList,
-                contentDescription = "Filter recents"
-            )
-        }
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            RecentsFilter.entries.forEach { filter ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = if (filter == selectedFilter) {
-                                "✓ ${filter.label}"
-                            } else {
-                                filter.label
-                            }
+    Column(
+        verticalArrangement = Arrangement.spacedBy(0.dp)
+    ) {
+        RecentCallListEntryCard(
+            entry = primary,
+            sectionTitle = sectionTitle,
+            isExported = isExported,
+            onClick = {
+                if (row.count > 1) {
+                    onToggleExpanded()
+                } else {
+                    onEntryClick(primary)
+                }
+            },
+            leadingTopContent = {
+                if (row.count > 1) {
+                    GroupLeadingStatusColumn(
+                        count = row.count,
+                        isExpanded = isExpanded,
+                        isExported = isExported,
+                        onToggleExpanded = onToggleExpanded
+                    )
+                }
+            },
+            trailingContent = {
+                if (row.count > 1) {
+                    IconButton(onClick = onGroupActionsClick) {
+                        Icon(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Call actions"
                         )
-                    },
-                    onClick = {
-                        expanded = false
-                        onFilterSelected(filter)
                     }
+                }
+            },
+            durationText = if (row.count > 1) {
+                formatDuration(row.totalDurationSeconds)
+            } else {
+                durationLabel(
+                    type = primary.type,
+                    durationSeconds = primary.durationSeconds,
+                    count = 1
+                ).removePrefix("Duration ")
+            },
+            position = if (groupExpanded) ConnectedCardPosition.Top else ConnectedCardPosition.Single,
+            showBottomDivider = groupExpanded,
+            layoutMode = if (row.count > 1) {
+                RecentEntryLayoutMode.GroupSummary
+            } else {
+                RecentEntryLayoutMode.SingleCall
+            }
+        )
+
+        if (groupExpanded) {
+            val displayedEntries = row.entries.take(visibleExpandedEntries)
+
+            displayedEntries.forEachIndexed { index, entry ->
+                val isLastVisible = index == displayedEntries.lastIndex
+                val isActuallyLast =
+                    visibleExpandedEntries >= row.entries.size && index == row.entries.lastIndex
+
+                val position = when {
+                    isActuallyLast -> ConnectedCardPosition.Bottom
+                    else -> ConnectedCardPosition.Middle
+                }
+
+                RecentCallListEntryCard(
+                    entry = entry,
+                    sectionTitle = sectionTitle,
+                    isExported = entry.id in exportedCallLogIds,
+                    onClick = { onEntryClick(entry) },
+                    durationText = durationLabel(
+                        type = entry.type,
+                        durationSeconds = entry.durationSeconds,
+                        count = 1
+                    ).removePrefix("Duration "),
+                    position = position,
+                    showBottomDivider = !isLastVisible || isExpansionLoading,
+                    layoutMode = RecentEntryLayoutMode.SingleCall
+                )
+            }
+
+            if (isExpansionLoading) {
+                ExpansionLoadingRow(
+                    isBottom = visibleExpandedEntries >= row.entries.size
                 )
             }
         }
@@ -241,443 +529,371 @@ internal fun RecentsFilterButton(
 }
 
 @Composable
-internal fun SelectedFilterPill(
-    filter: RecentsFilter,
+private fun RecentCallListEntryCard(
+    entry: CallLogEntry,
+    sectionTitle: String,
+    isExported: Boolean,
+    onClick: () -> Unit,
+    durationText: String,
+    position: ConnectedCardPosition,
+    modifier: Modifier = Modifier,
+    leadingTopContent: @Composable (() -> Unit)? = null,
+    trailingContent: @Composable (() -> Unit)? = null,
+    showBottomDivider: Boolean = false,
+    layoutMode: RecentEntryLayoutMode = RecentEntryLayoutMode.SingleCall
+) {
+    val shape = entryShape(position)
+    val meta = recentCallMeta(entry.type)
+
+    val contactName = entry.displayName?.takeIf { it.isNotBlank() }
+    val numberText = entry.number
+        .takeIf { it.isNotBlank() }
+        ?.let(::formatPhoneNumberForDisplay)
+        ?: "Unknown number"
+
+    val headlineText = when (layoutMode) {
+        RecentEntryLayoutMode.SingleCall -> contactName ?: "Unknown"
+        RecentEntryLayoutMode.GroupSummary -> contactName ?: "Unknown"
+    }
+
+    val secondaryText = numberText
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(shape)
+            .clickable(onClick = onClick),
+        shape = shape,
+        tonalElevation = 2.dp,
+        shadowElevation = 0.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Column {
+            Row(
+                modifier = Modifier.padding(
+                    start = CardHorizontalPadding,
+                    end = CardHorizontalPadding,
+                    top = 14.dp,
+                    bottom = 14.dp
+                ),
+                verticalAlignment = Alignment.Top
+            ) {
+                val shouldShowLeadingSlot = leadingTopContent != null && layoutMode == RecentEntryLayoutMode.GroupSummary
+
+                if (shouldShowLeadingSlot) {
+                    LeadingEntrySlot(
+                        topContent = { leadingTopContent?.invoke() }
+                    )
+
+                    Spacer(modifier = Modifier.width(ContentGapAfterLeading))
+                }
+
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = headlineText,
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+
+                    Text(
+                        text = secondaryText,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(top = 2.dp)
+                    )
+
+                    DateDurationLine(
+                        dateText = formatRecentDate(
+                            entry.dateMillis,
+                            sectionTitle = sectionTitle
+                        ),
+                        durationText = durationText,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
+
+                when (layoutMode) {
+                    RecentEntryLayoutMode.SingleCall -> {
+                        Spacer(modifier = Modifier.width(SideGap))
+
+                        RightStatusColumn(
+                            topContent = {
+                                ExportStateIcon(isExported = isExported)
+                            },
+                            bottomContent = {
+                                CallTypeIcon(meta = meta)
+                            }
+                        )
+                    }
+
+                    RecentEntryLayoutMode.GroupSummary -> {
+                        Spacer(modifier = Modifier.width(SideGap))
+
+                        Box(
+                            modifier = Modifier.align(Alignment.CenterVertically),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            trailingContent?.invoke()
+                        }
+                    }
+                }
+            }
+
+            if (showBottomDivider) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(horizontal = CardHorizontalPadding)
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DateDurationLine(
+    dateText: String,
+    durationText: String,
     modifier: Modifier = Modifier
 ) {
-    Surface(
+    Row(
         modifier = modifier,
-        shape = RoundedCornerShape(999.dp),
-        color = MaterialTheme.colorScheme.surfaceColorAtElevation(4.dp)
+        verticalAlignment = Alignment.CenterVertically
     ) {
+        Icon(
+            imageVector = Icons.Default.Event,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+
+        Spacer(modifier = Modifier.width(4.dp))
+
         Text(
-            text = "Showing: ${filter.label}",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+            text = dateText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Icon(
+            imageVector = Icons.Default.AccessTime,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(15.dp)
+        )
+
+        Spacer(modifier = Modifier.width(4.dp))
+
+        Text(
+            text = durationText,
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
         )
     }
 }
 
 @Composable
-internal fun LoadMoreSection(
-    isLoadingMore: Boolean,
-    loadedCount: Int,
-    onLoadMoreClick: () -> Unit
+private fun LeadingEntrySlot(
+    topContent: @Composable (() -> Unit)
 ) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = Modifier.width(LeadingSlotWidth),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 18.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Text(
-                text = "Loaded $loadedCount recent calls",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (isLoadingMore) {
-                CircularProgressIndicator()
-            } else {
-                FilledTonalButton(
-                    onClick = onLoadMoreClick
-                ) {
-                    Text("Load more")
-                }
-            }
-        }
+        topContent()
     }
 }
 
 @Composable
-internal fun RecentCallGroupCard(
-    row: GroupedRecentCall,
+private fun GroupLeadingStatusColumn(
+    count: Int,
     isExpanded: Boolean,
     isExported: Boolean,
-    exportedCallLogIds: Set<String>,
-    onToggleExpanded: () -> Unit,
-    onGroupActionsClick: () -> Unit,
-    onEntryClick: (CallLogEntry) -> Unit,
+    onToggleExpanded: () -> Unit
 ) {
-    val entry = row.primaryEntry
-    val meta = recentCallMeta(entry.type)
-    val sectionTitle = sectionTitleForDate(entry.dateMillis)
-
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(24.dp)
+    Column(
+        modifier = Modifier.height(StatusColumnHeight),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(
-            modifier = Modifier.fillMaxWidth()
+        GroupCountExpandButton(
+            count = count,
+            isExpanded = isExpanded,
+            onClick = onToggleExpanded
+        )
+
+        ExportStateIcon(isExported = isExported)
+    }
+}
+
+@Composable
+private fun RightStatusColumn(
+    topContent: @Composable () -> Unit,
+    bottomContent: @Composable () -> Unit
+) {
+    Column(
+        modifier = Modifier.height(StatusColumnHeight),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        topContent()
+        bottomContent()
+    }
+}
+
+@Composable
+private fun ExpansionLoadingRow(
+    isBottom: Boolean
+) {
+    val shape = if (isBottom) {
+        RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
+    } else {
+        RoundedCornerShape(0.dp)
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = shape,
+        tonalElevation = 2.dp,
+        shadowElevation = 0.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow
+    ) {
+        Row(
+            modifier = Modifier.padding(
+                start = CardHorizontalPadding,
+                end = CardHorizontalPadding,
+                top = 14.dp,
+                bottom = 14.dp
+            ),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center
         ) {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable(onClick = onEntryClick.let {
-                        if (row.count > 1) onToggleExpanded else { { onEntryClick(entry) } }
-                    })
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                if (row.count > 1) {
-                    Surface(
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
-                            .clickable(onClick = onToggleExpanded),
-                        shape = RoundedCornerShape(999.dp),
-                        color = MaterialTheme.colorScheme.surfaceColorAtElevation(6.dp),
-                        tonalElevation = 0.dp,
-                        shadowElevation = 0.dp
-                    ) {
-                        Text(
-                            text = row.count.toString(),
-                            style = MaterialTheme.typography.labelLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                        )
-                    }
-                } else {
-                    Surface(
-                        shape = CircleShape,
-                        color = when (meta.kind) {
-                            RecentCallKind.POSITIVE -> MaterialTheme.colorScheme.primaryContainer
-                            RecentCallKind.NEGATIVE -> MaterialTheme.colorScheme.errorContainer
-                            RecentCallKind.NEUTRAL -> MaterialTheme.colorScheme.secondaryContainer
-                            RecentCallKind.NORMAL -> MaterialTheme.colorScheme.surfaceVariant
-                        },
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Spacer(modifier = Modifier.width(0.dp))
-                            Icon(
-                                imageVector = meta.icon,
-                                contentDescription = null,
-                                tint = when (meta.kind) {
-                                    RecentCallKind.POSITIVE -> MaterialTheme.colorScheme.onPrimaryContainer
-                                    RecentCallKind.NEGATIVE -> MaterialTheme.colorScheme.onErrorContainer
-                                    RecentCallKind.NEUTRAL -> MaterialTheme.colorScheme.onSecondaryContainer
-                                    RecentCallKind.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
-                                },
-                                modifier = Modifier
-                                    .padding(9.dp)
-                                    .size(24.dp)
-                            )
-                        }
-                    }
-                }
+            CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp
+            )
 
-                Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            text = entry.displayName ?: entry.number.ifBlank { "Unknown number" },
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false)
-                        )
-
-                        if (isExported) {
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Exported",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(999.dp))
-                                    .background(MaterialTheme.colorScheme.primaryContainer)
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                    }
-
-                    if (!entry.displayName.isNullOrBlank()) {
-                        Text(
-                            text = entry.number,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.padding(top = 2.dp)
-                        )
-                    }
-
-                    Text(
-                        text = meta.label,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = when (meta.kind) {
-                            RecentCallKind.POSITIVE -> MaterialTheme.colorScheme.primary
-                            RecentCallKind.NEGATIVE -> MaterialTheme.colorScheme.error
-                            RecentCallKind.NEUTRAL -> MaterialTheme.colorScheme.secondary
-                            RecentCallKind.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-
-                    Text(
-                        text = "${formatRecentDate(entry.dateMillis, sectionTitle)} • ${durationLabel(entry.type, row.totalDurationSeconds, row.count)}",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(top = 2.dp)
-                    )
-                }
-
-                IconButton(onClick = onGroupActionsClick) {
-                    Icon(
-                        imageVector = Icons.Default.MoreVert,
-                        contentDescription = "Recent actions"
-                    )
-                }
-            }
-
-            if (isExpanded && row.count > 1) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 16.dp, end = 16.dp, bottom = 12.dp)
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp))
-                        .border(
-                            width = 1.dp,
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            shape = RoundedCornerShape(18.dp)
-                        )
-                        .padding(vertical = 4.dp)
-                ) {
-                    row.entries.forEachIndexed { index, child ->
-                        val childMeta = recentCallMeta(child.type)
-                        val childSectionTitle = sectionTitleForDate(child.dateMillis)
-                        val childExported = child.id in exportedCallLogIds
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onEntryClick(child) }
-                                .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Surface(
-                                shape = CircleShape,
-                                color = when (childMeta.kind) {
-                                    RecentCallKind.POSITIVE -> MaterialTheme.colorScheme.primaryContainer
-                                    RecentCallKind.NEGATIVE -> MaterialTheme.colorScheme.errorContainer
-                                    RecentCallKind.NEUTRAL -> MaterialTheme.colorScheme.secondaryContainer
-                                    RecentCallKind.NORMAL -> MaterialTheme.colorScheme.surfaceVariant
-                                },
-                                modifier = Modifier.size(34.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Spacer(modifier = Modifier.width(0.dp))
-                                    Icon(
-                                        imageVector = childMeta.icon,
-                                        contentDescription = null,
-                                        tint = when (childMeta.kind) {
-                                            RecentCallKind.POSITIVE -> MaterialTheme.colorScheme.onPrimaryContainer
-                                            RecentCallKind.NEGATIVE -> MaterialTheme.colorScheme.onErrorContainer
-                                            RecentCallKind.NEUTRAL -> MaterialTheme.colorScheme.onSecondaryContainer
-                                            RecentCallKind.NORMAL -> MaterialTheme.colorScheme.onSurfaceVariant
-                                        },
-                                        modifier = Modifier
-                                            .padding(7.dp)
-                                            .size(20.dp)
-                                    )
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.width(12.dp))
-
-                            Column(
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = formatRecentDate(child.dateMillis, childSectionTitle),
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontWeight = FontWeight.Medium
-                                )
-
-                                Text(
-                                    text = durationLabel(child.type, child.durationSeconds, 1),
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 2.dp)
-                                )
-                            }
-
-                            if (childExported) {
-                                Text(
-                                    text = "Exported",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(999.dp))
-                                        .background(MaterialTheme.colorScheme.primaryContainer)
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                            }
-
-                            IconButton(
-                                onClick = { onEntryClick(child) }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.MoreVert,
-                                    contentDescription = "Entry actions"
-                                )
-                            }
-                        }
-
-                        if (index < row.entries.lastIndex) {
-                            androidx.compose.material3.HorizontalDivider(
-                                modifier = Modifier.padding(horizontal = 14.dp),
-                                color = MaterialTheme.colorScheme.outlineVariant
-                            )
-                        }
-                    }
-                }
-            }
+            Text(
+                text = "Loading more calls…",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
     }
 }
 
 @Composable
-private fun RecentCallChildRow(
-    entry: CallLogEntry,
-    isExported: Boolean,
-    onClick: () -> Unit,
-    onCallClick: () -> Unit
+private fun ExportStateIcon(
+    isExported: Boolean
 ) {
-    val meta = recentCallMeta(entry.type)
+    Icon(
+        imageVector = if (isExported) Icons.Default.CloudDone else Icons.Default.CloudOff,
+        contentDescription = if (isExported) "Exported" else "Not exported",
+        tint = if (isExported) {
+            MaterialTheme.colorScheme.primary
+        } else {
+            MaterialTheme.colorScheme.onSurfaceVariant
+        },
+        modifier = Modifier.size(StatusIconSize)
+    )
+}
 
-    Row(
+@Composable
+private fun GroupCountExpandButton(
+    count: Int,
+    isExpanded: Boolean,
+    onClick: () -> Unit
+) {
+    val containerColor = if (isExpanded) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        Color.Transparent
+    }
+    val contentColor = if (isExpanded) {
+        MaterialTheme.colorScheme.surface
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
+
+    Surface(
         modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically
+            .clip(RoundedCornerShape(10.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
     ) {
-        Surface(
-            shape = CircleShape,
-            color = MaterialTheme.colorScheme.surfaceColorAtElevation(2.dp),
-            modifier = Modifier.size(34.dp)
+        Box(
+            modifier = Modifier
+                .heightIn(min = 36.dp)
+                .widthIn(min = 36.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Box(contentAlignment = Alignment.Center) {
-                Icon(
-                    imageVector = meta.icon,
-                    contentDescription = meta.label,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        Column(
-            modifier = Modifier.weight(1f)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = entry.displayName ?: entry.number.ifBlank { "Unknown number" },
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
-
-                if (isExported) {
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = "Already exported",
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-            }
-
-            if (!entry.displayName.isNullOrBlank()) {
-                Text(
-                    text = entry.number,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(top = 2.dp)
-                )
-            }
-
-            Row(
-                modifier = Modifier.padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    text = meta.label,
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Text(
-                    text = " • ",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Text(
-                    text = durationLabel(
-                        type = entry.type,
-                        durationSeconds = entry.durationSeconds,
-                        count = 1
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Text(
-                    text = " • ",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Text(
-                    text = formatRecentDate(
-                        dateMillis = entry.dateMillis,
-                        sectionTitle = sectionTitleForDate(entry.dateMillis)
-                    ),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-
-        Spacer(modifier = Modifier.width(12.dp))
-
-        FilledTonalIconButton(
-            onClick = onCallClick
-        ) {
-            Icon(
-                imageVector = Icons.Default.Phone,
-                contentDescription = "Call ${entry.number}"
+            Text(
+                text = count.toString(),
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.SemiBold,
+                color = contentColor,
+                maxLines = 1
             )
         }
+    }
+}
+
+@Composable
+private fun CallTypeIcon(
+    meta: RecentCallMeta
+) {
+    Icon(
+        imageVector = meta.icon,
+        contentDescription = meta.label,
+        tint = callTypeTint(meta.kind),
+        modifier = Modifier.size(StatusIconSize)
+    )
+}
+
+@Composable
+private fun callTypeTint(kind: RecentCallKind): Color {
+    val base = if (isSystemInDarkTheme()) Color.White else Color.Black
+    return when (kind) {
+        RecentCallKind.POSITIVE,
+        RecentCallKind.NEGATIVE -> base
+        RecentCallKind.NORMAL,
+        RecentCallKind.NEUTRAL -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+}
+
+private fun entryShape(position: ConnectedCardPosition): Shape {
+    return when (position) {
+        ConnectedCardPosition.Single -> RoundedCornerShape(22.dp)
+        ConnectedCardPosition.Top -> RoundedCornerShape(
+            topStart = 22.dp,
+            topEnd = 22.dp,
+            bottomStart = 0.dp,
+            bottomEnd = 0.dp
+        )
+
+        ConnectedCardPosition.Middle -> RoundedCornerShape(0.dp)
+
+        ConnectedCardPosition.Bottom -> RoundedCornerShape(
+            topStart = 0.dp,
+            topEnd = 0.dp,
+            bottomStart = 22.dp,
+            bottomEnd = 22.dp
+        )
     }
 }
 
@@ -685,111 +901,89 @@ private fun RecentCallChildRow(
 @Composable
 internal fun RecentEntryActionsSheet(
     entry: CallLogEntry,
-    titleOverride: String? = null,
-    subtitleOverride: String? = null,
-    exportLabel: String = "Export to Timesmith",
     onDismiss: () -> Unit,
-    onOpenContactDetail: () -> Unit,
-    onCreateContact: () -> Unit,
-    onAddToExistingContact: () -> Unit,
     onCopyNumber: () -> Unit,
     onSendSms: () -> Unit,
-    onBlockNumber: () -> Unit,
-    onExportToTimesmith: () -> Unit
+    onExportToTimesmith: () -> Unit,
+    titleOverride: String? = null,
+    subtitleOverride: String? = null,
+    exportLabel: String = "Export to Timesmith"
 ) {
-    val hasKnownContact = !entry.displayName.isNullOrBlank()
-
     ModalBottomSheet(
         onDismissRequest = onDismiss
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 16.dp)
+            modifier = Modifier.padding(bottom = 24.dp)
         ) {
-            Text(
-                text = titleOverride ?: (entry.displayName ?: entry.number.ifBlank { "Unknown number" }),
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.SemiBold,
-                modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+            ListItem(
+                headlineContent = {
+                    Text(
+                        text = titleOverride ?: (
+                                entry.displayName?.takeIf { it.isNotBlank() }
+                                    ?: formatPhoneNumberForDisplay(entry.number).ifBlank { "Unknown number" }
+                                ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                },
+                supportingContent = {
+                    Text(
+                        text = subtitleOverride ?: buildString {
+                            append(sectionTitleForDate(entry.dateMillis))
+                            append(" • ")
+                            append(
+                                formatRecentDate(
+                                    entry.dateMillis,
+                                    sectionTitle = sectionTitleForDate(entry.dateMillis)
+                                )
+                            )
+                        }
+                    )
+                },
+                leadingContent = {
+                    CallTypeIcon(meta = recentCallMeta(entry.type))
+                }
             )
 
-            val subtitle = subtitleOverride ?: entry.number.takeIf { hasKnownContact }
+            HorizontalDivider()
 
-            if (!subtitle.isNullOrBlank()) {
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 20.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.size(12.dp))
-
-            RecentActionItem(
-                icon = Icons.Default.AccessTime,
-                title = exportLabel,
+            ActionSheetItem(
+                icon = Icons.Default.CloudDone,
+                label = exportLabel,
                 onClick = onExportToTimesmith
             )
 
-            if (hasKnownContact) {
-                RecentActionItem(
-                    icon = Icons.Default.Person,
-                    title = "Open contact detail",
-                    onClick = onOpenContactDetail
-                )
-            } else {
-                RecentActionItem(
-                    icon = Icons.Default.PersonAdd,
-                    title = "Add to existing contact",
-                    onClick = onAddToExistingContact
-                )
-
-                RecentActionItem(
-                    icon = Icons.Default.PersonAdd,
-                    title = "Create new contact",
-                    onClick = onCreateContact
-                )
-            }
-
-            RecentActionItem(
+            ActionSheetItem(
                 icon = Icons.Default.ContentCopy,
-                title = "Copy number",
+                label = "Copy number",
                 onClick = onCopyNumber
             )
 
-            RecentActionItem(
+            ActionSheetItem(
                 icon = Icons.Default.Message,
-                title = "Send SMS",
+                label = "Send SMS",
                 onClick = onSendSms
-            )
-
-            RecentActionItem(
-                icon = Icons.Default.Block,
-                title = "Block number",
-                onClick = onBlockNumber
             )
         }
     }
 }
 
 @Composable
-internal fun RecentActionItem(
+private fun ActionSheetItem(
     icon: ImageVector,
-    title: String,
+    label: String,
     onClick: () -> Unit
 ) {
     ListItem(
+        modifier = Modifier.clickable(onClick = onClick),
         headlineContent = {
-            Text(title)
+            Text(text = label)
         },
         leadingContent = {
             Icon(
                 imageVector = icon,
                 contentDescription = null
             )
-        },
-        modifier = Modifier.clickable(onClick = onClick)
+        }
     )
 }
