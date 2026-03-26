@@ -1,27 +1,20 @@
 package cz.cvut.fit.calltracker.features.timetracking.auth.ui
 
-import androidx.compose.material3.SnackbarHostState
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 
 @Composable
 fun TimesmithAuthRoute(
-    onBackClick: () -> Unit,
+    contentPadding: PaddingValues = PaddingValues(),
+    showTopBar: Boolean,
+    onBackClick: (() -> Unit)?,
     onLoggedIn: (() -> Unit)? = null,
     viewModel: TimesmithAuthViewModel = hiltViewModel()
 ) {
-    val state by viewModel.uiState.collectAsStateWithLifecycle()
-    val snackbarHostState = remember { SnackbarHostState() }
-
-    LaunchedEffect(state.errorMessage) {
-        val message = state.errorMessage ?: return@LaunchedEffect
-        snackbarHostState.showSnackbar(message)
-        viewModel.clearError()
-    }
+    val state = viewModel.uiState.collectAsStateWithLifecycle().value
 
     LaunchedEffect(state.isLoggedIn) {
         if (state.isLoggedIn) {
@@ -31,12 +24,13 @@ fun TimesmithAuthRoute(
 
     TimesmithAuthScreen(
         state = state,
-        snackbarHostState = snackbarHostState,
+        contentPadding = contentPadding,
+        showTopBar = showTopBar,
         onBackClick = onBackClick,
         onEmailChange = viewModel::onEmailChange,
         onPasswordChange = viewModel::onPasswordChange,
+        onPasswordVisibilityToggle = viewModel::onPasswordVisibilityToggle,
         onLoginClick = viewModel::login,
-        onRefreshClick = viewModel::refreshUser,
-        onLogoutClick = viewModel::logout
+        onDismissError = viewModel::clearError
     )
 }

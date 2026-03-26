@@ -2,12 +2,9 @@ package cz.cvut.fit.calltracker.features.recents.ui
 
 import android.content.ClipData
 import android.content.ClipboardManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
-import android.provider.BlockedNumberContract
-import android.provider.ContactsContract
 import android.widget.Toast
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
@@ -26,12 +23,14 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
 import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
+import cz.cvut.fit.calltracker.core.di.TimesmithEntryPoint
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEffect
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiEvent
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsViewModel
+import dagger.hilt.android.EntryPointAccessors
 
 @Composable
 fun RecentsRoute(
@@ -44,6 +43,14 @@ fun RecentsRoute(
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val accessViewModel: AppAccessViewModel = hiltViewModel()
+
+    val timesmithEntryPoint = EntryPointAccessors.fromApplication(
+        context.applicationContext,
+        TimesmithEntryPoint::class.java
+    )
+    val isTimesmithLoggedIn = timesmithEntryPoint
+        .timesmithRepository()
+        .isLoggedIn()
 
     val requester = rememberAppPermissionRequester { permission, granted ->
         when (permission) {
@@ -123,6 +130,7 @@ fun RecentsRoute(
                 RecentsScreen(
                     contentPadding = contentPadding,
                     state = state,
+                    isTimesmithLoggedIn = isTimesmithLoggedIn,
                     onSearchQueryChanged = {
                         viewModel.onEvent(RecentsUiEvent.SearchQueryChanged(it))
                     },

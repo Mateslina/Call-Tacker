@@ -60,6 +60,7 @@ private const val EXPANSION_CHUNK_DELAY_MS = 40L
 fun RecentsScreen(
     contentPadding: PaddingValues,
     state: RecentsUiState,
+    isTimesmithLoggedIn: Boolean,
     onSearchQueryChanged: (String) -> Unit,
     onDirectionFilterSelected: (CallDirectionFilter) -> Unit,
     onExportFilterSelected: (ExportStatusFilter) -> Unit,
@@ -78,6 +79,12 @@ fun RecentsScreen(
 
     val sections = remember(state.visibleItems) {
         buildRecentSections(state.visibleItems)
+    }
+
+    val singleExportLabel = if (isTimesmithLoggedIn) {
+        "Export to Timesmith"
+    } else {
+        "Log in first to export call to Timesmith"
     }
 
     LaunchedEffect(state.message) {
@@ -311,9 +318,13 @@ fun RecentsScreen(
                     null
                 },
                 exportLabel = if (group.count > 1) {
-                    "Export whole group to Timesmith"
+                    if (isTimesmithLoggedIn) {
+                        "Export whole group to Timesmith"
+                    } else {
+                        "Log in first to export calls to Timesmith"
+                    }
                 } else {
-                    "Export to Timesmith"
+                    singleExportLabel
                 },
                 onDismiss = { selectedSheetTarget = null },
                 onCopyNumber = {
@@ -336,6 +347,7 @@ fun RecentsScreen(
 
             RecentEntryActionsSheet(
                 entry = entry,
+                exportLabel = singleExportLabel,
                 onDismiss = { selectedSheetTarget = null },
                 onCopyNumber = {
                     selectedSheetTarget = null

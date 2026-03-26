@@ -126,7 +126,7 @@ fun AppNav() {
             currentRoute != Route.TimesmithAuth.route
 
     fun navigateToTopLevel(route: Route) {
-        if ((route == Route.TimeEntries || route == Route.TimeTrackingSettings) && !repo.isLoggedIn()) {
+        if (route == Route.TimeTrackingSettings && !repo.isLoggedIn()) {
             navController.navigate(Route.TimesmithAuth.route)
             return
         }
@@ -178,15 +178,29 @@ fun AppNav() {
             }
 
             composable(Route.TimeEntries.route) {
-                TimeEntriesRoute(
-                    contentPadding = innerPadding,
-                    onOpenSettings = {
-                        navController.navigate(Route.TimeTrackingSettings.route)
-                    },
-                    onOpenEntry = { entryId ->
-                        navController.navigate(Route.TimeEntryEdit.create(entryId))
-                    }
-                )
+                if (repo.isLoggedIn()) {
+                    TimeEntriesRoute(
+                        contentPadding = innerPadding,
+                        onOpenSettings = {
+                            navController.navigate(Route.TimeTrackingSettings.route)
+                        },
+                        onOpenEntry = { entryId ->
+                            navController.navigate(Route.TimeEntryEdit.create(entryId))
+                        }
+                    )
+                } else {
+                    TimesmithAuthRoute(
+                        contentPadding = innerPadding,
+                        showTopBar = false,
+                        onBackClick = null,
+                        onLoggedIn = {
+                            navController.navigate(Route.TimeEntries.route) {
+                                popUpTo(Route.TimeEntries.route) { inclusive = true }
+                                launchSingleTop = true
+                            }
+                        }
+                    )
+                }
             }
 
             composable(
@@ -215,6 +229,8 @@ fun AppNav() {
 
             composable(Route.TimesmithAuth.route) {
                 TimesmithAuthRoute(
+                    contentPadding = innerPadding,
+                    showTopBar = true,
                     onBackClick = { navController.popBackStack() },
                     onLoggedIn = {
                         navController.navigate(Route.TimeEntries.route) {
@@ -255,9 +271,6 @@ fun AppNav() {
             ) {
                 TimesmithCallExportRoute(
                     onBackClick = { navController.popBackStack() },
-                    onRequireLogin = {
-                        navController.navigate(Route.TimesmithAuth.route)
-                    },
                     onSaved = { navController.popBackStack() }
                 )
             }

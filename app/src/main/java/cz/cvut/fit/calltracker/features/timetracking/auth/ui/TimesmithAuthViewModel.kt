@@ -4,12 +4,14 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 @HiltViewModel
 class TimesmithAuthViewModel @Inject constructor(
@@ -25,95 +27,108 @@ class TimesmithAuthViewModel @Inject constructor(
 
     fun onEmailChange(value: String) {
         _uiState.update {
-            it.copy(email = value, errorMessage = null)
+            it.copy(
+                email = value,
+                error = null
+            )
         }
     }
 
     fun onPasswordChange(value: String) {
         _uiState.update {
-            it.copy(password = value, errorMessage = null)
+            it.copy(
+                password = value,
+                error = null
+            )
+        }
+    }
+
+    fun onPasswordVisibilityToggle() {
+        _uiState.update {
+            it.copy(isPasswordVisible = !it.isPasswordVisible)
         }
     }
 
     fun login() {
         val state = _uiState.value
-        if (state.email.isBlank() || state.password.isBlank()) {
+        val email = state.email.trim()
+        val password = state.password
+
+        if (email.isBlank() || password.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "Vyplň email i heslo.")
+                it.copy(error = TimesmithAuthError.EmptyCredentials)
             }
             return
         }
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isLoading = true, errorMessage = null)
+                it.copy(
+                    isLoading = true,
+                    error = null
+                )
             }
 
             runCatching {
                 repository.login(
-                    email = state.email.trim(),
-                    password = state.password
+                    email = email,
+                    password = password
                 )
-            }.onSuccess { user ->
+            }.onSuccess {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isLoggedIn = true,
-                        userName = user.name,
-                        userEmail = user.email,
-                        password = ""
+                        password = "",
+                        error = null
                     )
                 }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = throwable.message ?: "Přihlášení selhalo."
+                        isLoggedIn = false,
+                        error = mapLoginError(throwable)
                     )
                 }
             }
         }
     }
 
-    fun refreshUser() {
-        loadCurrentUserIfPossible()
-    }
-
-    fun logout() {
-        repository.logout()
-        _uiState.update {
-            TimesmithAuthUiState()
-        }
-    }
-
     fun clearError() {
         _uiState.update {
-            it.copy(errorMessage = null)
+            it.copy(error = null)
         }
     }
 
     private fun loadCurrentUserIfPossible() {
         if (!repository.isLoggedIn()) {
             _uiState.update {
-                it.copy(isLoggedIn = false, userName = null, userEmail = null)
+                it.copy(
+                    isLoading = false,
+                    isLoggedIn = false
+                )
             }
             return
         }
 
         viewModelScope.launch {
             _uiState.update {
-                it.copy(isLoading = true, errorMessage = null)
+                it.copy(
+                    isLoading = true,
+                    error = null
+                )
             }
 
             runCatching {
                 repository.getCurrentUser()
-            }.onSuccess { user ->
+            }.onSuccess {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isLoggedIn = true,
-                        userName = user.name,
-                        userEmail = user.email
+                        password = "",
+                        error = null
                     )
                 }
             }.onFailure {
@@ -122,12 +137,30 @@ class TimesmithAuthViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         isLoggedIn = false,
-                        userName = null,
-                        userEmail = null,
                         password = ""
                     )
                 }
             }
+        }
+    }
+
+    private fun mapLoginError(
+        throwable: Throwable
+    ): TimesmithAuthError {
+        return when (throwable) {
+            is IOException -> TimesmithAuthError.NoInternet
+
+            is HttpException -> when (throwable.code()) {
+                401 -> TimesmithAuthError.InvalidCredentials
+                in 500..599 -> TimesmithAuthError.ServerUnavailable
+                else -> TimesmithAuthError.Api(
+                    message = "Login failed. Error ${throwable.code()}."
+                )
+            }
+
+            else -> TimesmithAuthError.Api(
+                message = throwable.message ?: "Login failed."
+            )
         }
     }
 }

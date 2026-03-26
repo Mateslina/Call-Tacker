@@ -7,16 +7,18 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthViewModel
 
 @Composable
 fun TimesmithCallExportRoute(
     onBackClick: () -> Unit,
-    onRequireLogin: () -> Unit,
     onSaved: () -> Unit,
-    viewModel: TimesmithCallExportViewModel = hiltViewModel()
+    viewModel: TimesmithCallExportViewModel = hiltViewModel(),
+    authViewModel: TimesmithAuthViewModel = hiltViewModel()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val authState by authViewModel.uiState.collectAsStateWithLifecycle()
 
     LaunchedEffect(state.errorMessage) {
         val message = state.errorMessage ?: return@LaunchedEffect
@@ -30,10 +32,9 @@ fun TimesmithCallExportRoute(
         viewModel.onSavedMessageShown()
     }
 
-    LaunchedEffect(state.requiresLogin) {
-        if (state.requiresLogin) {
-            viewModel.onLoginNavigationHandled()
-            onRequireLogin()
+    LaunchedEffect(authState.isLoggedIn, state.requiresLogin) {
+        if (authState.isLoggedIn && state.requiresLogin) {
+            viewModel.load()
         }
     }
 
@@ -47,12 +48,18 @@ fun TimesmithCallExportRoute(
     TimesmithCallExportScreen(
         state = state,
         snackbarHostState = snackbarHostState,
+        authState = authState,
         onBackClick = onBackClick,
         onRetryClick = viewModel::load,
         onDescriptionChanged = viewModel::onDescriptionChanged,
         onProjectSelected = viewModel::onProjectSelected,
         onTagToggled = viewModel::onTagToggled,
         onBillableChanged = viewModel::onBillableChanged,
-        onSaveClick = viewModel::onSaveClick
+        onSaveClick = viewModel::onSaveClick,
+        onLoginEmailChanged = authViewModel::onEmailChange,
+        onLoginPasswordChanged = authViewModel::onPasswordChange,
+        onLoginPasswordVisibilityToggle = authViewModel::onPasswordVisibilityToggle,
+        onLoginClick = authViewModel::login,
+        onLoginErrorDismiss = authViewModel::clearError
     )
 }
