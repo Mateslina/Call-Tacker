@@ -24,6 +24,8 @@ data class TimesmithCallExportUiState(
     val totalCallsCount: Int = 1,
     val pendingCallsCount: Int = 1,
     val alreadyExportedCallsCount: Int = 0,
+    val callItems: List<TimesmithExportCallItemUi> = emptyList(),
+    val selectedCallLogIds: Set<String> = emptySet(),
     val selectedProjectId: String? = null,
     val selectedTagIds: Set<String> = emptySet(),
     val availableProjects: List<TimesmithProject> = emptyList(),
@@ -39,4 +41,24 @@ data class TimesmithCallExportUiState(
 
     val selectedTags: List<TimesmithTag>
         get() = availableTags.filter { it.id in selectedTagIds }
+
+    val selectedPendingCallsCount: Int
+        get() = callItems.count { !it.isAlreadyExported && it.callLogId in selectedCallLogIds }
+
+    val canSelectAllPending: Boolean
+        get() = callItems.any { !it.isAlreadyExported && it.callLogId !in selectedCallLogIds }
+
+    val canUnselectAllPending: Boolean
+        get() = callItems.any { !it.isAlreadyExported && it.callLogId in selectedCallLogIds }
 }
+
+data class TimesmithExportCallItemUi(
+    val callLogId: String,
+    val number: String,
+    val displayName: String,
+    val dateMillis: Long,
+    val durationSeconds: Long,
+    val formattedDateTime: String,
+    val formattedDuration: String,
+    val isAlreadyExported: Boolean
+)

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -33,12 +35,15 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BusinessCenter
 import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Event
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
+import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
@@ -58,6 +63,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -94,6 +100,9 @@ fun TimesmithCallExportScreen(
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
     onSaveClick: () -> Unit,
+    onCallSelectionToggled: (String) -> Unit,
+    onSelectAllPending: () -> Unit,
+    onUnselectAllPending: () -> Unit,
     onLoginEmailChanged: (String) -> Unit,
     onLoginPasswordChanged: (String) -> Unit,
     onLoginPasswordVisibilityToggle: () -> Unit,
@@ -197,7 +206,12 @@ fun TimesmithCallExportScreen(
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (state.isGroupExport) {
-                        ExportGroupSummary(state = state)
+                        ExportGroupSummary(
+                            state = state,
+                            onCallSelectionToggled = onCallSelectionToggled,
+                            onSelectAllPending = onSelectAllPending,
+                            onUnselectAllPending = onUnselectAllPending
+                        )
                     } else {
                         SingleCallSummaryCard(state = state)
                     }
@@ -231,7 +245,7 @@ fun TimesmithCallExportScreen(
 
                     Button(
                         onClick = onSaveClick,
-                        enabled = !state.isSaving && state.pendingCallsCount > 0,
+                        enabled = !state.isSaving && state.selectedPendingCallsCount > 0,
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(52.dp),
@@ -248,10 +262,10 @@ fun TimesmithCallExportScreen(
                         } else {
                             Text(
                                 text = when {
-                                    state.isGroupExport && state.pendingCallsCount > 0 ->
-                                        "Export ${state.pendingCallsCount} calls"
+                                    state.isGroupExport && state.selectedPendingCallsCount > 0 ->
+                                        "Export ${state.selectedPendingCallsCount} calls"
                                     state.isGroupExport ->
-                                        "All calls already exported"
+                                        "No calls selected"
                                     else ->
                                         "Export call"
                                 },
@@ -325,8 +339,13 @@ private fun SingleCallSummaryCard(
 
 @Composable
 private fun ExportGroupSummary(
-    state: TimesmithCallExportUiState
+    state: TimesmithCallExportUiState,
+    onCallSelectionToggled: (String) -> Unit,
+    onSelectAllPending: () -> Unit,
+    onUnselectAllPending: () -> Unit
 ) {
+    var expanded by rememberSaveable { mutableStateOf(true) }
+
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(18.dp)
@@ -337,51 +356,251 @@ private fun ExportGroupSummary(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text(
-                text = "Group summary",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                CallInfoIcon(
+                    icon = Icons.Default.Person,
+                    contentDescription = null
+                )
 
-            if (state.displayName.isNotBlank() || state.number.isNotBlank()) {
-                Text(
-                    text = state.displayName.ifBlank { "Multiple contacts" },
-                    style = MaterialTheme.typography.titleSmall
-                )
-                Text(
-                    text = state.number.ifBlank { "Multiple numbers" },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = state.displayName.ifBlank { "Unknown" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = normalizePhoneNumberForDisplay(state.number),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
 
             InfoRow(
                 icon = Icons.Default.Phone,
-                label = "Calls",
+                label = "Calls in a group",
                 value = state.totalCallsCount.toString()
             )
+
             InfoRow(
                 icon = Icons.Default.Check,
                 label = "Pending export",
                 value = state.pendingCallsCount.toString()
             )
+
             if (state.alreadyExportedCallsCount > 0) {
                 InfoRow(
-                    icon = Icons.Default.Check,
+                    icon = Icons.Default.CloudDone,
                     label = "Already exported",
                     value = state.alreadyExportedCallsCount.toString()
                 )
             }
-            InfoRow(
-                icon = Icons.Default.Event,
-                label = "First call start",
-                value = state.startLabel
-            )
+
             InfoRow(
                 icon = Icons.Default.AccessTime,
                 label = "Total duration",
                 value = state.durationLabel
             )
+
+            HorizontalDivider()
+
+            val allPendingSelected =
+                state.pendingCallsCount > 0 && !state.canSelectAllPending
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { expanded = !expanded },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Calls",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Icon(
+                        imageVector = if (expanded) {
+                            Icons.Default.ExpandLess
+                        } else {
+                            Icons.Default.ExpandMore
+                        },
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurface
+                    )
+                }
+
+                if (expanded && state.pendingCallsCount > 0) {
+                    Spacer(modifier = Modifier.width(8.dp))
+
+                    CompactActionPill(
+                        text = if (allPendingSelected) "Clear" else "All",
+                        icon = if (allPendingSelected) Icons.Default.Close else Icons.Default.Check,
+                        onClick = {
+                            if (allPendingSelected) {
+                                onUnselectAllPending()
+                            } else {
+                                onSelectAllPending()
+                            }
+                        }
+                    )
+                }
+            }
+
+            if (expanded) {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(
+                        items = state.callItems,
+                        key = { it.callLogId }
+                    ) { item ->
+                        GroupCallSelectableRow(
+                            item = item,
+                            isSelected = item.callLogId in state.selectedCallLogIds,
+                            onClick = {
+                                onCallSelectionToggled(item.callLogId)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun GroupCallSelectableRow(
+    item: TimesmithExportCallItemUi,
+    isSelected: Boolean,
+    onClick: () -> Unit
+) {
+    val enabled = !item.isAlreadyExported
+    val borderColor = when {
+        item.isAlreadyExported -> MaterialTheme.colorScheme.outline.copy(alpha = 0.5f)
+        isSelected -> MaterialTheme.colorScheme.onSurface
+        else -> MaterialTheme.colorScheme.outline
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .border(
+                width = 1.dp,
+                color = borderColor,
+                shape = RoundedCornerShape(14.dp)
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.Top,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            Text(
+                text = item.displayName.ifBlank { "Unknown" },
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Text(
+                text = normalizePhoneNumberForDisplay(item.number),
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Event,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Text(
+                    text = item.formattedDateTime,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.width(10.dp))
+
+                Icon(
+                    imageVector = Icons.Default.AccessTime,
+                    contentDescription = null,
+                    modifier = Modifier.size(14.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.width(4.dp))
+
+                Text(
+                    text = item.formattedDuration,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        when {
+            item.isAlreadyExported -> {
+                Icon(
+                    imageVector = Icons.Default.CloudDone,
+                    contentDescription = "Already exported",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(22.dp)
+                )
+            }
+
+            isSelected -> {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = "Selected for export",
+                    tint = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(22.dp)
+                )
+            }
+
+            else -> {
+                Icon(
+                    imageVector = Icons.Default.RadioButtonUnchecked,
+                    contentDescription = "Not selected",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier
+                        .padding(top = 2.dp)
+                        .size(22.dp)
+                )
+            }
         }
     }
 }
@@ -533,16 +752,11 @@ private fun ProjectSection(
                         Text(
                             text = "No matching projects.",
                             style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.padding(vertical = 6.dp)
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     } else {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(max = 280.dp)
-                                .verticalScroll(rememberScrollState()),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             filteredProjects.forEach { project ->
                                 ProjectListRow(
@@ -577,33 +791,17 @@ private fun TagsSection(
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
-    var syncInfoVisible by rememberSaveable { mutableStateOf(false) }
+    var showRequiredTagInfo by rememberSaveable { mutableStateOf(false) }
 
-    val selectedTags = remember(tags, selectedTagIds, requiredTagId) {
-        tags.filter { it.id in selectedTagIds && it.id != requiredTagId }
-            .sortedBy { it.name.lowercase() }
-    }
-
-    val filteredTags = remember(tags, searchQuery, requiredTagId) {
+    val requiredTag = tags.firstOrNull { it.id == requiredTagId }
+    val selectedOptionalTags = tags.filter { it.id in selectedTagIds && it.id != requiredTagId }
+    val filteredAvailableTags = remember(tags, selectedTagIds, requiredTagId, searchQuery) {
         val trimmed = searchQuery.trim()
-        tags.filter { it.id != requiredTagId }
-            .let { available ->
-                if (trimmed.isBlank()) {
-                    available
-                } else {
-                    available.filter { it.name.contains(trimmed, ignoreCase = true) }
-                }
-            }
-    }
-
-    val requiredTag = remember(tags, requiredTagId, requiredTagName) {
-        requiredTagId?.let { id ->
-            tags.firstOrNull { it.id == id }
-        } ?: TimesmithTag(
-            id = "",
-            name = requiredTagName,
-            color = null
-        )
+        tags.filter { tag ->
+            tag.id != requiredTagId &&
+                    tag.id !in selectedTagIds &&
+                    (trimmed.isBlank() || tag.name.contains(trimmed, ignoreCase = true))
+        }
     }
 
     Column(
@@ -611,98 +809,94 @@ private fun TagsSection(
     ) {
         SectionTitle(title = "Tags")
 
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
+        FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+            requiredTag?.let { tag ->
+                RequiredSyncTagChip(
+                    tag = tag,
+                    onInfoClick = { showRequiredTagInfo = !showRequiredTagInfo }
+                )
+            } ?: run {
+                RequiredSyncTagChip(
+                    tag = TimesmithTag(
+                        id = requiredTagId.orEmpty(),
+                        name = requiredTagName,
+                        color = null
+                    ),
+                    onInfoClick = { showRequiredTagInfo = !showRequiredTagInfo }
+                )
+            }
+
+            selectedOptionalTags.forEach { tag ->
+                SelectedTagChip(
+                    tag = tag,
+                    onRemoveClick = { onTagToggled(tag.id) }
+                )
+            }
+
+            AddTagChip(
+                expanded = expanded,
+                onClick = { expanded = !expanded }
+            )
+        }
+
+        AnimatedVisibility(visible = showRequiredTagInfo) {
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(16.dp)
             ) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                Text(
+                    text = requiredTagHelpText,
+                    modifier = Modifier.padding(14.dp),
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = expanded) {
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    RequiredSyncTagChip(
-                        tag = requiredTag,
-                        onInfoClick = {
-                            syncInfoVisible = !syncInfoVisible
-                        }
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Search tags") },
+                        colors = exportFieldColors()
                     )
 
-                    selectedTags.forEach { tag ->
-                        SelectedTagChip(
-                            tag = tag,
-                            onRemoveClick = { onTagToggled(tag.id) }
+                    if (filteredAvailableTags.isEmpty()) {
+                        Text(
+                            text = "No matching tags.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
-                    }
-
-                    AddTagChip(
-                        expanded = expanded,
-                        onClick = {
-                            expanded = !expanded
-                            if (!expanded) {
-                                searchQuery = ""
-                            }
-                        }
-                    )
-                }
-
-                AnimatedVisibility(visible = syncInfoVisible) {
-                    Text(
-                        text = requiredTagHelpText,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                if (selectedTags.isEmpty()) {
-                    Text(
-                        text = "No extra tags selected.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
-                AnimatedVisibility(visible = expanded) {
-                    Column(
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        HorizontalDivider()
-
-                        OutlinedTextField(
-                            value = searchQuery,
-                            onValueChange = { searchQuery = it },
-                            modifier = Modifier.fillMaxWidth(),
-                            singleLine = true,
-                            shape = RoundedCornerShape(14.dp),
-                            placeholder = { Text("Search tags") },
-                            colors = exportFieldColors()
-                        )
-
-                        if (filteredTags.isEmpty()) {
-                            Text(
-                                text = "No matching tags.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        } else {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(max = 320.dp)
-                                    .verticalScroll(rememberScrollState()),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                filteredTags.forEach { tag ->
-                                    TagListRow(
-                                        tag = tag,
-                                        selected = tag.id in selectedTagIds,
-                                        onClick = { onTagToggled(tag.id) }
-                                    )
-                                }
+                    } else {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            filteredAvailableTags.forEach { tag ->
+                                TagListRow(
+                                    tag = tag,
+                                    selected = false,
+                                    onClick = {
+                                        onTagToggled(tag.id)
+                                        searchQuery = ""
+                                        expanded = false
+                                    }
+                                )
                             }
                         }
                     }
@@ -747,19 +941,15 @@ private fun OutlinedSelectorField(
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.width(12.dp))
+        Spacer(modifier = Modifier.width(10.dp))
 
-        when {
-            showEmptyCircle -> {
-                EmptyDot()
-                Spacer(modifier = Modifier.width(10.dp))
-            }
-
-            leadingDotColor != null -> {
-                ColorDot(color = leadingDotColor)
-                Spacer(modifier = Modifier.width(10.dp))
-            }
+        if (showEmptyCircle) {
+            EmptyDot()
+        } else {
+            ColorDot(color = leadingDotColor)
         }
+
+        Spacer(modifier = Modifier.width(10.dp))
 
         Text(
             text = value,
@@ -994,6 +1184,42 @@ private fun TagListRow(
                 contentDescription = null
             )
         }
+    }
+}
+
+@Composable
+private fun CompactActionPill(
+    text: String,
+    icon: ImageVector,
+    onClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .clip(RoundedCornerShape(10.dp))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(10.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurface,
+            modifier = Modifier.size(16.dp)
+        )
+
+        Spacer(modifier = Modifier.width(6.dp))
+
+        Text(
+            text = text,
+            color = MaterialTheme.colorScheme.onSurface,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.Medium
+        )
     }
 }
 

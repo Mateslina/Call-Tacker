@@ -56,9 +56,6 @@ class TimesmithCallExportViewModel @Inject constructor(
             }
 
             val allCalls = exportCalls
-            val pendingCalls = allCalls.filterNot { exportedCallsStore.isExported(it.callLogId) }
-            val alreadyExportedCount = allCalls.size - pendingCalls.size
-
             if (allCalls.isEmpty()) {
                 _uiState.value = TimesmithCallExportUiState(
                     isLoading = false,
@@ -83,6 +80,29 @@ class TimesmithCallExportViewModel @Inject constructor(
             val representativeNumber = resolveRepresentativeNumber(allCalls)
             val representativeDisplayName = resolveRepresentativeDisplayName(allCalls)
             val isGroupExport = allCalls.size > 1
+
+            val callItems = allCalls
+                .sortedByDescending { it.dateMillis }
+                .map { call ->
+                    TimesmithExportCallItemUi(
+                        callLogId = call.callLogId,
+                        number = call.number,
+                        displayName = call.displayName,
+                        dateMillis = call.dateMillis,
+                        durationSeconds = call.durationSeconds,
+                        formattedDateTime = formatDateTime(call.dateMillis),
+                        formattedDuration = formatDuration(call.durationSeconds),
+                        isAlreadyExported = exportedCallsStore.isExported(call.callLogId)
+                    )
+                }
+
+            val selectedPendingIds = callItems
+                .filterNot { it.isAlreadyExported }
+                .map { it.callLogId }
+                .toSet()
+
+            val pendingCallsCount = callItems.count { !it.isAlreadyExported }
+            val alreadyExportedCount = callItems.count { it.isAlreadyExported }
 
             try {
                 val projects = timesmithRepository.getProjects()
@@ -121,8 +141,10 @@ class TimesmithCallExportViewModel @Inject constructor(
                     ),
                     isGroupExport = isGroupExport,
                     totalCallsCount = allCalls.size,
-                    pendingCallsCount = pendingCalls.size,
+                    pendingCallsCount = pendingCallsCount,
                     alreadyExportedCallsCount = alreadyExportedCount,
+                    callItems = callItems,
+                    selectedCallLogIds = selectedPendingIds,
                     selectedProjectId = selectedProjectId,
                     selectedTagIds = userSelectedTagIds + requiredTag.id,
                     availableProjects = projects,
@@ -150,8 +172,10 @@ class TimesmithCallExportViewModel @Inject constructor(
                     ),
                     isGroupExport = isGroupExport,
                     totalCallsCount = allCalls.size,
-                    pendingCallsCount = pendingCalls.size,
+                    pendingCallsCount = pendingCallsCount,
                     alreadyExportedCallsCount = alreadyExportedCount,
+                    callItems = callItems,
+                    selectedCallLogIds = selectedPendingIds,
                     selectedProjectId = settings.getDefaultProject(),
                     selectedTagIds = settings.getDefaultTags().toSet(),
                     errorMessage = throwable.message ?: "Failed to load Timesmith data"
@@ -189,6 +213,35 @@ class TimesmithCallExportViewModel @Inject constructor(
         _uiState.value = current.copy(selectedTagIds = updated)
     }
 
+    fun onCallSelectionToggled(callLogId: String) {
+        val current = _uiState.value
+        val item = current.callItems.firstOrNull { it.callLogId == callLogId } ?: return
+        if (item.isAlreadyExported) return
+
+        val updated = current.selectedCallLogIds.toMutableSet()
+        if (updated.contains(callLogId)) {
+            updated.remove(callLogId)
+        } else {
+            updated.add(callLogId)
+        }
+
+        _uiState.value = current.copy(selectedCallLogIds = updated)
+    }
+
+    fun onSelectAllPending() {
+        val current = _uiState.value
+        val allPendingIds = current.callItems
+            .filterNot { it.isAlreadyExported }
+            .map { it.callLogId }
+            .toSet()
+
+        _uiState.value = current.copy(selectedCallLogIds = allPendingIds)
+    }
+
+    fun onUnselectAllPending() {
+        _uiState.value = _uiState.value.copy(selectedCallLogIds = emptySet())
+    }
+
     fun onErrorMessageShown() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
@@ -212,13 +265,16 @@ class TimesmithCallExportViewModel @Inject constructor(
                 savedMessage = null
             )
 
-            val callsToExport = exportCalls.filterNot { exportedCallsStore.isExported(it.callLogId) }
+            val callsToExport = exportCalls.filter { call ->
+                call.callLogId in state.selectedCallLogIds &&
+                        !exportedCallsStore.isExported(call.callLogId)
+            }
 
             if (callsToExport.isEmpty()) {
                 _uiState.value = _uiState.value.copy(
                     isSaving = false,
                     savedMessage = if (state.isGroupExport) {
-                        "All calls in this group are already exported"
+                        "No calls selected for export"
                     } else {
                         "This call is already exported"
                     }
@@ -301,9 +357,18 @@ class TimesmithCallExportViewModel @Inject constructor(
                     }
             }
 
+            val updatedCallItems = _uiState.value.callItems.map { item ->
+                if (item.callLogId in createdEntries.keys) {
+                    item.copy(isAlreadyExported = true)
+                } else {
+                    item
+                }
+            }
+
+            val updatedSelectedIds = _uiState.value.selectedCallLogIds - createdEntries.keys
+            val newPendingCount = updatedCallItems.count { !it.isAlreadyExported }
+            val newAlreadyExportedCount = updatedCallItems.count { it.isAlreadyExported }
             val successCount = createdEntries.size
-            val newPendingCount = (state.pendingCallsCount - successCount).coerceAtLeast(0)
-            val newAlreadyExportedCount = state.alreadyExportedCallsCount + successCount
 
             when {
                 successCount > 0 && failedCount == 0 -> {
@@ -311,6 +376,8 @@ class TimesmithCallExportViewModel @Inject constructor(
                         isSaving = false,
                         pendingCallsCount = newPendingCount,
                         alreadyExportedCallsCount = newAlreadyExportedCount,
+                        callItems = updatedCallItems,
+                        selectedCallLogIds = updatedSelectedIds,
                         savedMessage = if (state.isGroupExport) {
                             "$successCount calls exported to Timesmith"
                         } else {
@@ -325,6 +392,8 @@ class TimesmithCallExportViewModel @Inject constructor(
                         isSaving = false,
                         pendingCallsCount = newPendingCount,
                         alreadyExportedCallsCount = newAlreadyExportedCount,
+                        callItems = updatedCallItems,
+                        selectedCallLogIds = updatedSelectedIds,
                         savedMessage = "$successCount calls exported to Timesmith",
                         errorMessage = "Failed to export $failedCount calls"
                     )
