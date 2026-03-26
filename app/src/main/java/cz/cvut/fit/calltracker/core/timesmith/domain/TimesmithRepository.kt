@@ -27,9 +27,18 @@ interface TimesmithRepository {
 
     suspend fun getTags(): List<TimesmithTag>
 
+    suspend fun createTag(
+        name: String,
+        color: String? = null
+    ): TimesmithTag
+
     suspend fun getTimeEntries(
         limit: Int,
-        offset: Int
+        offset: Int,
+        from: String? = null,
+        to: String? = null,
+        projectId: String? = null,
+        tagId: String? = null
     ): TimesmithTimeEntriesResponse
 
     suspend fun createTimeEntry(

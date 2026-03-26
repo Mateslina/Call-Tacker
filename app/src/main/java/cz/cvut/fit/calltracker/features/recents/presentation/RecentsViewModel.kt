@@ -8,6 +8,7 @@ import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContactByPhon
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
 import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsSyncer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.Job
@@ -24,7 +25,8 @@ class RecentsViewModel @Inject constructor(
     private val getRecentCalls: GetRecentCalls,
     private val getContactByPhoneNumber: GetContactByPhoneNumber,
     private val accessManager: AppAccessManager,
-    private val exportedCallsStore: ExportedCallsStore
+    private val exportedCallsStore: ExportedCallsStore,
+    private val exportedCallsSyncer: ExportedCallsSyncer
 ) : ViewModel() {
 
     companion object {
@@ -41,6 +43,10 @@ class RecentsViewModel @Inject constructor(
     private var pendingOpenContactNumber: String? = null
     private var hasLoadedOnce = false
     private var searchJob: Job? = null
+    private var syncJob: Job? = null
+
+    private var isTimesmithLoggedIn = false
+    private var hasSyncedForCurrentLogin = false
 
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
@@ -60,6 +66,10 @@ class RecentsViewModel @Inject constructor(
                     if (!hasLoadedOnce || _state.value.items.isEmpty()) {
                         loadInitial()
                     }
+                }
+
+                if (isTimesmithLoggedIn && !hasSyncedForCurrentLogin) {
+                    syncExportedCallsFromRemote()
                 }
             }
 
@@ -128,6 +138,10 @@ class RecentsViewModel @Inject constructor(
                 }
             }
 
+            is RecentsUiEvent.TimesmithLoginStateChanged -> {
+                handleTimesmithLoginStateChanged(event.isLoggedIn)
+            }
+
             RecentsUiEvent.ReachedListEnd -> {
                 val current = _state.value
                 if (
@@ -153,6 +167,58 @@ class RecentsViewModel @Inject constructor(
 
             RecentsUiEvent.MessageShown -> {
                 updateState { it.copy(message = null) }
+            }
+        }
+    }
+
+    private fun handleTimesmithLoginStateChanged(loggedIn: Boolean) {
+        if (!loggedIn) {
+            isTimesmithLoggedIn = false
+            hasSyncedForCurrentLogin = false
+            syncJob?.cancel()
+            updateState { it.copy(isSyncingExportedCalls = false) }
+            return
+        }
+
+        val loginStateChanged = !isTimesmithLoggedIn
+        isTimesmithLoggedIn = true
+
+        if (loginStateChanged) {
+            hasSyncedForCurrentLogin = false
+        }
+
+        if (!hasSyncedForCurrentLogin) {
+            syncExportedCallsFromRemote()
+        }
+    }
+
+    private fun syncExportedCallsFromRemote() {
+        if (!isTimesmithLoggedIn) return
+        if (syncJob?.isActive == true) return
+
+        syncJob = viewModelScope.launch {
+            updateState {
+                it.copy(
+                    isSyncingExportedCalls = true,
+                    message = null
+                )
+            }
+
+            try {
+                exportedCallsSyncer.syncRecentExportedCalls()
+                hasSyncedForCurrentLogin = true
+                refreshExportedFlags()
+
+                updateState {
+                    it.copy(isSyncingExportedCalls = false)
+                }
+            } catch (_: Exception) {
+                updateState {
+                    it.copy(
+                        isSyncingExportedCalls = false,
+                        message = "Failed to sync exported calls"
+                    )
+                }
             }
         }
     }
@@ -210,6 +276,7 @@ class RecentsViewModel @Inject constructor(
                 isLoading = false,
                 isLoadingMore = false,
                 isSearchingAll = false,
+                isSyncingExportedCalls = false,
                 hasReadCallLogPermission = false,
                 items = emptyList(),
                 exportedCallLogIds = exportedCallsStore.getExportedCallLogIds(),

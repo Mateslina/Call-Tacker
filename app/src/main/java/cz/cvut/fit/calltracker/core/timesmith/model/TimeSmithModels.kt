@@ -50,6 +50,11 @@ data class TimesmithTag(
     val color: String?
 )
 
+data class CreateTimesmithTagRequest(
+    val name: String,
+    val color: String?
+)
+
 data class TimesmithTimeEntryTag(
     @SerializedName("timeEntryId")
     val timeEntryId: String? = null,

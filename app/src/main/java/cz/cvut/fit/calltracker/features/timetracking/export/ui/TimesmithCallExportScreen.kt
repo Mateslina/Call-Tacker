@@ -223,6 +223,9 @@ fun TimesmithCallExportScreen(
                     TagsSection(
                         selectedTagIds = state.selectedTagIds,
                         tags = state.availableTags,
+                        requiredTagId = state.requiredTagId,
+                        requiredTagName = state.requiredTagName,
+                        requiredTagHelpText = state.requiredTagHelpText,
                         onTagToggled = onTagToggled
                     )
 
@@ -567,21 +570,40 @@ private fun ProjectSection(
 private fun TagsSection(
     selectedTagIds: Set<String>,
     tags: List<TimesmithTag>,
+    requiredTagId: String?,
+    requiredTagName: String,
+    requiredTagHelpText: String,
     onTagToggled: (String) -> Unit
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
+    var syncInfoVisible by rememberSaveable { mutableStateOf(false) }
 
-    val selectedTags = remember(tags, selectedTagIds) {
-        tags.filter { it.id in selectedTagIds }.sortedBy { it.name.lowercase() }
+    val selectedTags = remember(tags, selectedTagIds, requiredTagId) {
+        tags.filter { it.id in selectedTagIds && it.id != requiredTagId }
+            .sortedBy { it.name.lowercase() }
     }
-    val filteredTags = remember(tags, searchQuery) {
+
+    val filteredTags = remember(tags, searchQuery, requiredTagId) {
         val trimmed = searchQuery.trim()
-        if (trimmed.isBlank()) {
-            tags
-        } else {
-            tags.filter { it.name.contains(trimmed, ignoreCase = true) }
-        }
+        tags.filter { it.id != requiredTagId }
+            .let { available ->
+                if (trimmed.isBlank()) {
+                    available
+                } else {
+                    available.filter { it.name.contains(trimmed, ignoreCase = true) }
+                }
+            }
+    }
+
+    val requiredTag = remember(tags, requiredTagId, requiredTagName) {
+        requiredTagId?.let { id ->
+            tags.firstOrNull { it.id == id }
+        } ?: TimesmithTag(
+            id = "",
+            name = requiredTagName,
+            color = null
+        )
     }
 
     Column(
@@ -599,18 +621,17 @@ private fun TagsSection(
                     .padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                if (selectedTags.isEmpty()) {
-                    Text(
-                        text = "No tags selected.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    RequiredSyncTagChip(
+                        tag = requiredTag,
+                        onInfoClick = {
+                            syncInfoVisible = !syncInfoVisible
+                        }
+                    )
+
                     selectedTags.forEach { tag ->
                         SelectedTagChip(
                             tag = tag,
@@ -626,6 +647,22 @@ private fun TagsSection(
                                 searchQuery = ""
                             }
                         }
+                    )
+                }
+
+                AnimatedVisibility(visible = syncInfoVisible) {
+                    Text(
+                        text = requiredTagHelpText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                if (selectedTags.isEmpty()) {
+                    Text(
+                        text = "No extra tags selected.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
 
@@ -804,6 +841,50 @@ private fun ProjectListRow(
             Icon(
                 imageVector = Icons.Default.Check,
                 contentDescription = null
+            )
+        }
+    }
+}
+
+@Composable
+private fun RequiredSyncTagChip(
+    tag: TimesmithTag,
+    onInfoClick: () -> Unit
+) {
+    val chipShape = RoundedCornerShape(14.dp)
+
+    Row(
+        modifier = Modifier
+            .clip(chipShape)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = chipShape
+            )
+            .padding(start = 10.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ColorDot(color = tag.color?.let(::parseApiColor))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = tag.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            fontWeight = FontWeight.SemiBold
+        )
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(
+            modifier = Modifier
+                .size(20.dp)
+                .clip(CircleShape)
+                .background(MaterialTheme.colorScheme.surfaceVariant)
+                .clickable(onClick = onInfoClick),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = "?",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold
             )
         }
     }

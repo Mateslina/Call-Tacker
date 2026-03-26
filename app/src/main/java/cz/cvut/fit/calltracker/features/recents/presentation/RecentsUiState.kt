@@ -7,6 +7,7 @@ data class RecentsUiState(
     val isLoading: Boolean = false,
     val isLoadingMore: Boolean = false,
     val isSearchingAll: Boolean = false,
+    val isSyncingExportedCalls: Boolean = false,
     val hasReadCallLogPermission: Boolean = false,
     val items: List<CallLogEntry> = emptyList(),
     val visibleItems: List<CallLogEntry> = emptyList(),

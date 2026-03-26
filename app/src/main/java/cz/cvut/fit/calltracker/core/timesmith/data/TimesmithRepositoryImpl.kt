@@ -4,6 +4,7 @@ import android.util.Log
 import cz.cvut.fit.calltracker.core.timesmith.api.TimesmithApiDescription
 import cz.cvut.fit.calltracker.core.timesmith.auth.TimesmithAccessTokenStore
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.cvut.fit.calltracker.core.timesmith.model.CreateTimesmithTagRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.StartTimesmithTimerRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithLoginRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
@@ -62,13 +63,35 @@ class TimesmithRepositoryImpl @Inject constructor(
         return api.getTags()
     }
 
+    override suspend fun createTag(
+        name: String,
+        color: String?
+    ): TimesmithTag {
+        val tag = api.createTag(
+            CreateTimesmithTagRequest(
+                name = name,
+                color = color
+            )
+        )
+        Log.d(TAG, "createTag response: id=${tag.id}, name=${tag.name}, color=${tag.color}")
+        return tag
+    }
+
     override suspend fun getTimeEntries(
         limit: Int,
-        offset: Int
+        offset: Int,
+        from: String?,
+        to: String?,
+        projectId: String?,
+        tagId: String?
     ): TimesmithTimeEntriesResponse {
         return api.getTimeEntries(
             limit = limit,
-            offset = offset
+            offset = offset,
+            from = from,
+            to = to,
+            projectId = projectId,
+            tagId = tagId
         )
     }
 

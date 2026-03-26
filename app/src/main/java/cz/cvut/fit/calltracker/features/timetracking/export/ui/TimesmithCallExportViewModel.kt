@@ -5,7 +5,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.navigation.Route
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_COLOR
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
@@ -83,13 +86,19 @@ class TimesmithCallExportViewModel @Inject constructor(
 
             try {
                 val projects = timesmithRepository.getProjects()
-                val tags = timesmithRepository.getTags()
+                val existingTags = timesmithRepository.getTags()
+                val requiredTag = ensureRequiredSyncTag(existingTags)
+                val availableTags = ensureTagListed(existingTags, requiredTag)
+
                 val mapping = representativeNumber
                     ?.takeIf { it.isNotBlank() }
                     ?.let { matcher.resolveForNumber(it) }
 
                 val selectedProjectId = mapping?.projectId ?: settings.getDefaultProject()
-                val selectedTagIds = (mapping?.tagIds ?: settings.getDefaultTags()).toSet()
+                val userSelectedTagIds = (mapping?.tagIds ?: settings.getDefaultTags())
+                    .filter { it.isNotBlank() && it != requiredTag.id }
+                    .toSet()
+
                 val billable = mapping?.billable ?: settings.isDefaultBillable()
 
                 _uiState.value = TimesmithCallExportUiState(
@@ -115,11 +124,12 @@ class TimesmithCallExportViewModel @Inject constructor(
                     pendingCallsCount = pendingCalls.size,
                     alreadyExportedCallsCount = alreadyExportedCount,
                     selectedProjectId = selectedProjectId,
-                    selectedTagIds = selectedTagIds,
+                    selectedTagIds = userSelectedTagIds + requiredTag.id,
                     availableProjects = projects,
-                    availableTags = tags
+                    availableTags = availableTags,
+                    requiredTagId = requiredTag.id
                 )
-            } catch (_: Exception) {
+            } catch (throwable: Exception) {
                 _uiState.value = TimesmithCallExportUiState(
                     isLoading = false,
                     callLogId = firstCall.callLogId,
@@ -144,7 +154,7 @@ class TimesmithCallExportViewModel @Inject constructor(
                     alreadyExportedCallsCount = alreadyExportedCount,
                     selectedProjectId = settings.getDefaultProject(),
                     selectedTagIds = settings.getDefaultTags().toSet(),
-                    errorMessage = "Failed to load Timesmith data"
+                    errorMessage = throwable.message ?: "Failed to load Timesmith data"
                 )
             }
         }
@@ -164,6 +174,8 @@ class TimesmithCallExportViewModel @Inject constructor(
 
     fun onTagToggled(tagId: String) {
         val current = _uiState.value
+        if (tagId.isBlank() || tagId == current.requiredTagId) return
+
         val updated = current.selectedTagIds.toMutableSet()
 
         if (updated.contains(tagId)) {
@@ -171,6 +183,8 @@ class TimesmithCallExportViewModel @Inject constructor(
         } else {
             updated.add(tagId)
         }
+
+        current.requiredTagId?.let(updated::add)
 
         _uiState.value = current.copy(selectedTagIds = updated)
     }
@@ -181,10 +195,6 @@ class TimesmithCallExportViewModel @Inject constructor(
 
     fun onSavedMessageShown() {
         _uiState.value = _uiState.value.copy(savedMessage = null)
-    }
-
-    fun onLoginNavigationHandled() {
-        _uiState.value = _uiState.value.copy(requiresLogin = false)
     }
 
     fun onSaveCompletedHandled() {
@@ -216,6 +226,31 @@ class TimesmithCallExportViewModel @Inject constructor(
                 return@launch
             }
 
+            val requiredTag = try {
+                ensureRequiredSyncTag(state.availableTags)
+            } catch (throwable: Exception) {
+                _uiState.value = _uiState.value.copy(
+                    isSaving = false,
+                    errorMessage = throwable.message
+                        ?: "CallTracker tag is missing and could not be created"
+                )
+                return@launch
+            }
+
+            val exportTagIds = state.selectedTagIds
+                .filter { it.isNotBlank() && it != requiredTag.id }
+                .toMutableSet()
+                .apply { add(requiredTag.id) }
+                .toList()
+
+            val persistentTagIds = exportTagIds.filter { it != requiredTag.id }
+
+            _uiState.value = _uiState.value.copy(
+                requiredTagId = requiredTag.id,
+                selectedTagIds = exportTagIds.toSet(),
+                availableTags = ensureTagListed(state.availableTags, requiredTag)
+            )
+
             val createdEntries = LinkedHashMap<String, String>()
             var failedCount = 0
 
@@ -239,7 +274,7 @@ class TimesmithCallExportViewModel @Inject constructor(
                             startTime = Instant.ofEpochMilli(startMillis).toString(),
                             endTime = Instant.ofEpochMilli(endMillis).toString(),
                             projectId = state.selectedProjectId,
-                            tagIds = state.selectedTagIds.toList()
+                            tagIds = exportTagIds
                         )
                     )
 
@@ -260,7 +295,7 @@ class TimesmithCallExportViewModel @Inject constructor(
                         matcher.saveMapping(
                             number = number,
                             projectId = state.selectedProjectId,
-                            tagIds = state.selectedTagIds.toList(),
+                            tagIds = persistentTagIds,
                             billable = state.billable
                         )
                     }
@@ -306,6 +341,28 @@ class TimesmithCallExportViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    private suspend fun ensureRequiredSyncTag(
+        existingTags: List<TimesmithTag>
+    ): TimesmithTag {
+        return existingTags.firstOrNull {
+            it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+        } ?: timesmithRepository.createTag(
+            name = CALL_TRACKER_SYNC_TAG_NAME,
+            color = CALL_TRACKER_SYNC_TAG_COLOR
+        )
+    }
+
+    private fun ensureTagListed(
+        existingTags: List<TimesmithTag>,
+        requiredTag: TimesmithTag
+    ): List<TimesmithTag> {
+        return if (existingTags.any { it.id == requiredTag.id }) {
+            existingTags
+        } else {
+            listOf(requiredTag) + existingTags
         }
     }
 
@@ -370,6 +427,7 @@ class TimesmithCallExportViewModel @Inject constructor(
                         else -> listOfNotNull(parseCallObject(root))
                     }
                 }
+
                 else -> emptyList()
             }
         }.getOrElse {
@@ -400,20 +458,26 @@ class TimesmithCallExportViewModel @Inject constructor(
         val dateMillis = when {
             obj.has(Route.TimesmithCallExport.ARG_DATE_MILLIS) ->
                 obj.optLong(Route.TimesmithCallExport.ARG_DATE_MILLIS)
+
             obj.has("startMillis") ->
                 obj.optLong("startMillis")
+
             obj.has("date") ->
                 obj.optLong("date")
+
             else -> 0L
         }
 
         val durationSeconds = when {
             obj.has(Route.TimesmithCallExport.ARG_DURATION_SECONDS) ->
                 obj.optLong(Route.TimesmithCallExport.ARG_DURATION_SECONDS)
+
             obj.has("duration") ->
                 obj.optLong("duration")
+
             obj.has("seconds") ->
                 obj.optLong("seconds")
+
             else -> 0L
         }
 

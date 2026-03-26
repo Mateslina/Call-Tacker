@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.core.timesmith.api
 
+import cz.cvut.fit.calltracker.core.timesmith.model.CreateTimesmithTagRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.StartTimesmithTimerRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithLoginRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithLoginResponse
@@ -37,10 +38,19 @@ interface TimesmithApiDescription {
     @GET("api/tags")
     suspend fun getTags(): List<TimesmithTag>
 
+    @POST("api/tags")
+    suspend fun createTag(
+        @Body request: CreateTimesmithTagRequest
+    ): TimesmithTag
+
     @GET("api/time-entries")
     suspend fun getTimeEntries(
         @Query("limit") limit: Int,
-        @Query("offset") offset: Int
+        @Query("offset") offset: Int,
+        @Query("from") from: String? = null,
+        @Query("to") to: String? = null,
+        @Query("projectId") projectId: String? = null,
+        @Query("tagId") tagId: String? = null
     ): TimesmithTimeEntriesResponse
 
     @POST("api/time-entries")

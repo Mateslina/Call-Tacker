@@ -15,6 +15,8 @@ sealed interface RecentsUiEvent {
     data class DirectionFilterSelected(val filter: CallDirectionFilter) : RecentsUiEvent
     data class ExportFilterSelected(val filter: ExportStatusFilter) : RecentsUiEvent
 
+    data class TimesmithLoginStateChanged(val isLoggedIn: Boolean) : RecentsUiEvent
+
     data object ReachedListEnd : RecentsUiEvent
     data object MessageShown : RecentsUiEvent
 }

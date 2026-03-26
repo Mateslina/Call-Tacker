@@ -13,6 +13,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -48,9 +51,14 @@ fun RecentsRoute(
         context.applicationContext,
         TimesmithEntryPoint::class.java
     )
-    val isTimesmithLoggedIn = timesmithEntryPoint
-        .timesmithRepository()
-        .isLoggedIn()
+
+    val timesmithRepository = timesmithEntryPoint.timesmithRepository()
+
+    var isTimesmithLoggedIn by androidx.compose.runtime.remember {
+        mutableStateOf(timesmithRepository.isLoggedIn())
+    }
+
+    val latestIsTimesmithLoggedIn by rememberUpdatedState(isTimesmithLoggedIn)
 
     val requester = rememberAppPermissionRequester { permission, granted ->
         when (permission) {
@@ -69,11 +77,13 @@ fun RecentsRoute(
         accessViewModel.refresh()
     }
 
-    DisposableEffect(lifecycleOwner) {
+    DisposableEffect(lifecycleOwner, timesmithRepository) {
         var skipInitialResume = true
 
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                isTimesmithLoggedIn = timesmithRepository.isLoggedIn()
+
                 if (skipInitialResume) {
                     skipInitialResume = false
                 } else {
@@ -90,7 +100,15 @@ fun RecentsRoute(
     }
 
     LaunchedEffect(Unit) {
+        isTimesmithLoggedIn = timesmithRepository.isLoggedIn()
+        viewModel.onEvent(RecentsUiEvent.TimesmithLoginStateChanged(isTimesmithLoggedIn))
         viewModel.onEvent(RecentsUiEvent.ScreenOpened)
+    }
+
+    LaunchedEffect(latestIsTimesmithLoggedIn) {
+        viewModel.onEvent(
+            RecentsUiEvent.TimesmithLoginStateChanged(latestIsTimesmithLoggedIn)
+        )
     }
 
     LaunchedEffect(Unit) {

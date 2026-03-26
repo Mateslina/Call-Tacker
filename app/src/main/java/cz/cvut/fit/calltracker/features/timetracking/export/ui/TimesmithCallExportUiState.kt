@@ -2,6 +2,8 @@ package cz.cvut.fit.calltracker.features.timetracking.export.ui
 
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_HELP_TEXT
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 
 data class TimesmithCallExportUiState(
     val isLoading: Boolean = true,
@@ -26,6 +28,9 @@ data class TimesmithCallExportUiState(
     val selectedTagIds: Set<String> = emptySet(),
     val availableProjects: List<TimesmithProject> = emptyList(),
     val availableTags: List<TimesmithTag> = emptyList(),
+    val requiredTagId: String? = null,
+    val requiredTagName: String = CALL_TRACKER_SYNC_TAG_NAME,
+    val requiredTagHelpText: String = CALL_TRACKER_SYNC_TAG_HELP_TEXT,
     val errorMessage: String? = null,
     val savedMessage: String? = null
 ) {

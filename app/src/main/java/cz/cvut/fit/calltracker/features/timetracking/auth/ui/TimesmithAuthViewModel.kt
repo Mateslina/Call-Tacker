@@ -3,6 +3,7 @@ package cz.cvut.fit.calltracker.features.timetracking.auth.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsSyncer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
@@ -15,7 +16,8 @@ import retrofit2.HttpException
 
 @HiltViewModel
 class TimesmithAuthViewModel @Inject constructor(
-    private val repository: TimesmithRepository
+    private val repository: TimesmithRepository,
+    private val exportedCallsSyncer: ExportedCallsSyncer
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TimesmithAuthUiState())
@@ -83,6 +85,8 @@ class TimesmithAuthViewModel @Inject constructor(
                         error = null
                     )
                 }
+
+                syncExportedCallsInBackground()
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
@@ -131,6 +135,8 @@ class TimesmithAuthViewModel @Inject constructor(
                         error = null
                     )
                 }
+
+                syncExportedCallsInBackground()
             }.onFailure {
                 repository.logout()
                 _uiState.update {
@@ -140,6 +146,14 @@ class TimesmithAuthViewModel @Inject constructor(
                         password = ""
                     )
                 }
+            }
+        }
+    }
+
+    private fun syncExportedCallsInBackground() {
+        viewModelScope.launch {
+            runCatching {
+                exportedCallsSyncer.syncRecentExportedCalls()
             }
         }
     }
