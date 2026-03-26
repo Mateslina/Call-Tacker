@@ -28,4 +28,10 @@ data class TimesmithCallExportUiState(
     val availableTags: List<TimesmithTag> = emptyList(),
     val errorMessage: String? = null,
     val savedMessage: String? = null
-)
+) {
+    val selectedProject: TimesmithProject?
+        get() = availableProjects.firstOrNull { it.id == selectedProjectId }
+
+    val selectedTags: List<TimesmithTag>
+        get() = availableTags.filter { it.id in selectedTagIds }
+}

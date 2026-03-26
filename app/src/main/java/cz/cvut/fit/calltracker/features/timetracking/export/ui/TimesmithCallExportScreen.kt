@@ -1,40 +1,85 @@
 package cz.cvut.fit.calltracker.features.timetracking.export.ui
 
+import android.graphics.Color as AndroidColor
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.BusinessCenter
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.FilterChip
+import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.ListItem
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.AssistChip
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
-import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthUiState
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthContent
+import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthUiState
+
+private const val DESCRIPTION_MAX_LENGTH = 120
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -55,6 +100,14 @@ fun TimesmithCallExportScreen(
     onLoginClick: () -> Unit,
     onLoginErrorDismiss: () -> Unit
 ) {
+    val darkTheme = isSystemInDarkTheme()
+    val actionButtonColors = ButtonDefaults.buttonColors(
+        containerColor = if (darkTheme) Color.White else Color.Black,
+        contentColor = if (darkTheme) Color.Black else Color.White,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
@@ -80,7 +133,8 @@ fun TimesmithCallExportScreen(
         },
         snackbarHost = {
             SnackbarHost(hostState = snackbarHostState)
-        }
+        },
+        contentWindowInsets = WindowInsets.navigationBars
     ) { innerPadding ->
         when {
             state.requiresLogin -> {
@@ -124,7 +178,10 @@ fun TimesmithCallExportScreen(
                         .padding(innerPadding),
                     contentAlignment = Alignment.Center
                 ) {
-                    Button(onClick = onRetryClick) {
+                    Button(
+                        onClick = onRetryClick,
+                        colors = actionButtonColors
+                    ) {
                         Text("Try again")
                     }
                 }
@@ -135,49 +192,22 @@ fun TimesmithCallExportScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding)
-                        .padding(16.dp)
-                        .verticalScroll(rememberScrollState()),
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
                     if (state.isGroupExport) {
                         ExportGroupSummary(state = state)
                     } else {
-                        ReadOnlyField(
-                            label = "Number",
-                            value = state.number.ifBlank { "Unknown number" }
-                        )
-
-                        if (state.displayName.isNotBlank()) {
-                            ReadOnlyField(
-                                label = "Contact",
-                                value = state.displayName
-                            )
-                        }
-
-                        ReadOnlyField(
-                            label = "Start",
-                            value = state.startLabel
-                        )
-
-                        ReadOnlyField(
-                            label = "End",
-                            value = state.endLabel
-                        )
-
-                        ReadOnlyField(
-                            label = "Duration",
-                            value = state.durationLabel
-                        )
+                        SingleCallSummaryCard(state = state)
                     }
 
-                    OutlinedTextField(
-                        value = state.description,
-                        onValueChange = onDescriptionChanged,
-                        label = { Text("Description") },
-                        modifier = Modifier.fillMaxWidth()
+                    DescriptionSection(
+                        description = state.description,
+                        onDescriptionChanged = { value ->
+                            onDescriptionChanged(value.take(DESCRIPTION_MAX_LENGTH))
+                        }
                     )
-
-                    HorizontalDivider()
 
                     BillableSection(
                         billable = state.billable,
@@ -199,25 +229,93 @@ fun TimesmithCallExportScreen(
                     Button(
                         onClick = onSaveClick,
                         enabled = !state.isSaving && state.pendingCallsCount > 0,
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(52.dp),
+                        colors = actionButtonColors,
+                        shape = RoundedCornerShape(14.dp),
+                        contentPadding = PaddingValues(horizontal = 16.dp)
                     ) {
                         if (state.isSaving) {
-                            CircularProgressIndicator()
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(20.dp),
+                                color = if (darkTheme) Color.Black else Color.White,
+                                strokeWidth = 2.dp
+                            )
                         } else {
                             Text(
-                                when {
+                                text = when {
                                     state.isGroupExport && state.pendingCallsCount > 0 ->
                                         "Export ${state.pendingCallsCount} calls"
                                     state.isGroupExport ->
                                         "All calls already exported"
                                     else ->
-                                        "Export"
-                                }
+                                        "Export call"
+                                },
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
+
+                    Spacer(modifier = Modifier.height(8.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun SingleCallSummaryCard(
+    state: TimesmithCallExportUiState
+) {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.Top
+            ) {
+                CallInfoIcon(
+                    icon = Icons.Default.Person,
+                    contentDescription = null
+                )
+
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Text(
+                        text = state.displayName.ifBlank { "Unknown" },
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = normalizePhoneNumberForDisplay(state.number),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            InfoRow(
+                icon = Icons.Default.Event,
+                label = "Call start",
+                value = state.startLabel
+            )
+
+            InfoRow(
+                icon = Icons.Default.AccessTime,
+                label = "Duration",
+                value = state.durationLabel
+            )
         }
     }
 }
@@ -226,58 +324,98 @@ fun TimesmithCallExportScreen(
 private fun ExportGroupSummary(
     state: TimesmithCallExportUiState
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
     ) {
-        ReadOnlyField(
-            label = "Contact",
-            value = state.displayName.ifBlank { "Unknown contact" }
-        )
-        ReadOnlyField(
-            label = "Number",
-            value = state.number.ifBlank { "Unknown number" }
-        )
-        ReadOnlyField(
-            label = "Calls",
-            value = state.totalCallsCount.toString()
-        )
-        ReadOnlyField(
-            label = "Pending export",
-            value = state.pendingCallsCount.toString()
-        )
-        if (state.alreadyExportedCallsCount > 0) {
-            ReadOnlyField(
-                label = "Already exported",
-                value = state.alreadyExportedCallsCount.toString()
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = "Group summary",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+
+            if (state.displayName.isNotBlank() || state.number.isNotBlank()) {
+                Text(
+                    text = state.displayName.ifBlank { "Multiple contacts" },
+                    style = MaterialTheme.typography.titleSmall
+                )
+                Text(
+                    text = state.number.ifBlank { "Multiple numbers" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+
+            InfoRow(
+                icon = Icons.Default.Phone,
+                label = "Calls",
+                value = state.totalCallsCount.toString()
+            )
+            InfoRow(
+                icon = Icons.Default.Check,
+                label = "Pending export",
+                value = state.pendingCallsCount.toString()
+            )
+            if (state.alreadyExportedCallsCount > 0) {
+                InfoRow(
+                    icon = Icons.Default.Check,
+                    label = "Already exported",
+                    value = state.alreadyExportedCallsCount.toString()
+                )
+            }
+            InfoRow(
+                icon = Icons.Default.Event,
+                label = "First call start",
+                value = state.startLabel
+            )
+            InfoRow(
+                icon = Icons.Default.AccessTime,
+                label = "Total duration",
+                value = state.durationLabel
             )
         }
-        ReadOnlyField(
-            label = "Start",
-            value = state.startLabel
-        )
-        ReadOnlyField(
-            label = "End",
-            value = state.endLabel
-        )
-        ReadOnlyField(
-            label = "Total duration",
-            value = state.durationLabel
-        )
     }
 }
 
 @Composable
-private fun ReadOnlyField(
-    label: String,
-    value: String
+private fun DescriptionSection(
+    description: String,
+    onDescriptionChanged: (String) -> Unit
 ) {
     Column(
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text(text = label)
-        AssistChip(
-            onClick = {},
-            label = { Text(value) }
+        SectionTitle(title = "Description")
+
+        OutlinedTextField(
+            value = description,
+            onValueChange = { value ->
+                onDescriptionChanged(
+                    value
+                        .replace("\n", " ")
+                        .take(DESCRIPTION_MAX_LENGTH)
+                )
+            },
+            modifier = Modifier.fillMaxWidth(),
+            singleLine = true,
+            maxLines = 1,
+            shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences
+            ),
+            placeholder = {
+                Text("Timer description")
+            },
+            supportingText = {
+                Text("${description.length}/$DESCRIPTION_MAX_LENGTH")
+            },
+            colors = exportFieldColors()
         )
     }
 }
@@ -287,13 +425,34 @@ private fun BillableSection(
     billable: Boolean,
     onBillableChanged: (Boolean) -> Unit
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
     ) {
-        Text("Billable")
-        Switch(
-            checked = billable,
-            onCheckedChange = onBillableChanged
+        ListItem(
+            headlineContent = {
+                Text(
+                    text = "Billable",
+                    fontWeight = FontWeight.SemiBold
+                )
+            },
+            supportingContent = {
+                Text("Export this call as billable work.")
+            },
+            trailingContent = {
+                Switch(
+                    checked = billable,
+                    onCheckedChange = onBillableChanged,
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MaterialTheme.colorScheme.surface,
+                        checkedTrackColor = MaterialTheme.colorScheme.onSurface,
+                        checkedBorderColor = MaterialTheme.colorScheme.onSurface,
+                        uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        uncheckedTrackColor = Color.Transparent,
+                        uncheckedBorderColor = MaterialTheme.colorScheme.outline
+                    )
+                )
+            }
         )
     }
 }
@@ -304,23 +463,102 @@ private fun ProjectSection(
     projects: List<TimesmithProject>,
     onProjectSelected: (String?) -> Unit
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val filteredProjects = remember(projects, searchQuery) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isBlank()) {
+            projects
+        } else {
+            projects.filter { it.name.contains(trimmed, ignoreCase = true) }
+        }
+    }
+
+    val selectedProject = projects.firstOrNull { it.id == selectedProjectId }
+
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Project")
+        SectionTitle(title = "Project")
 
-        FilterChip(
-            selected = selectedProjectId == null,
-            onClick = { onProjectSelected(null) },
-            label = { Text("No project") }
+        OutlinedSelectorField(
+            icon = Icons.Default.BusinessCenter,
+            value = selectedProject?.name ?: "No project",
+            hasSelection = selectedProject != null,
+            leadingDotColor = selectedProject?.color?.let(::parseApiColor),
+            showEmptyCircle = selectedProject == null,
+            expanded = expanded,
+            onClick = { expanded = !expanded }
         )
 
-        projects.forEach { project ->
-            FilterChip(
-                selected = selectedProjectId == project.id,
-                onClick = { onProjectSelected(project.id) },
-                label = { Text(project.name) }
-            )
+        AnimatedVisibility(visible = expanded) {
+            ElevatedCard(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
+                        placeholder = { Text("Search projects") },
+                        colors = exportFieldColors()
+                    )
+
+                    ProjectListRow(
+                        name = "No project",
+                        description = null,
+                        color = null,
+                        selected = selectedProjectId == null,
+                        showEmptyCircle = true,
+                        onClick = {
+                            onProjectSelected(null)
+                            expanded = false
+                            searchQuery = ""
+                        }
+                    )
+
+                    if (filteredProjects.isEmpty()) {
+                        Text(
+                            text = "No matching projects.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(vertical = 6.dp)
+                        )
+                    } else {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(max = 280.dp)
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            filteredProjects.forEach { project ->
+                                ProjectListRow(
+                                    name = project.name,
+                                    description = project.description,
+                                    color = project.color?.let(::parseApiColor),
+                                    selected = project.id == selectedProjectId,
+                                    showEmptyCircle = false,
+                                    onClick = {
+                                        onProjectSelected(project.id)
+                                        expanded = false
+                                        searchQuery = ""
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -331,17 +569,485 @@ private fun TagsSection(
     tags: List<TimesmithTag>,
     onTagToggled: (String) -> Unit
 ) {
+    var expanded by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+
+    val selectedTags = remember(tags, selectedTagIds) {
+        tags.filter { it.id in selectedTagIds }.sortedBy { it.name.lowercase() }
+    }
+    val filteredTags = remember(tags, searchQuery) {
+        val trimmed = searchQuery.trim()
+        if (trimmed.isBlank()) {
+            tags
+        } else {
+            tags.filter { it.name.contains(trimmed, ignoreCase = true) }
+        }
+    }
+
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        Text("Tags")
+        SectionTitle(title = "Tags")
 
-        tags.forEach { tag ->
-            FilterChip(
-                selected = tag.id in selectedTagIds,
-                onClick = { onTagToggled(tag.id) },
-                label = { Text(tag.name) }
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                if (selectedTags.isEmpty()) {
+                    Text(
+                        text = "No tags selected.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    selectedTags.forEach { tag ->
+                        SelectedTagChip(
+                            tag = tag,
+                            onRemoveClick = { onTagToggled(tag.id) }
+                        )
+                    }
+
+                    AddTagChip(
+                        expanded = expanded,
+                        onClick = {
+                            expanded = !expanded
+                            if (!expanded) {
+                                searchQuery = ""
+                            }
+                        }
+                    )
+                }
+
+                AnimatedVisibility(visible = expanded) {
+                    Column(
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        HorizontalDivider()
+
+                        OutlinedTextField(
+                            value = searchQuery,
+                            onValueChange = { searchQuery = it },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            placeholder = { Text("Search tags") },
+                            colors = exportFieldColors()
+                        )
+
+                        if (filteredTags.isEmpty()) {
+                            Text(
+                                text = "No matching tags.",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(max = 320.dp)
+                                    .verticalScroll(rememberScrollState()),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                filteredTags.forEach { tag ->
+                                    TagListRow(
+                                        tag = tag,
+                                        selected = tag.id in selectedTagIds,
+                                        onClick = { onTagToggled(tag.id) }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun OutlinedSelectorField(
+    icon: ImageVector,
+    value: String,
+    hasSelection: Boolean,
+    leadingDotColor: Color?,
+    showEmptyCircle: Boolean,
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    val valueColor = if (hasSelection) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = RoundedCornerShape(16.dp)
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 14.dp, vertical = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        when {
+            showEmptyCircle -> {
+                EmptyDot()
+                Spacer(modifier = Modifier.width(10.dp))
+            }
+
+            leadingDotColor != null -> {
+                ColorDot(color = leadingDotColor)
+                Spacer(modifier = Modifier.width(10.dp))
+            }
+        }
+
+        Text(
+            text = value,
+            modifier = Modifier.weight(1f),
+            color = valueColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Icon(
+            imageVector = if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+@Composable
+private fun ProjectListRow(
+    name: String,
+    description: String?,
+    color: Color?,
+    selected: Boolean,
+    showEmptyCircle: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        Color.Transparent
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showEmptyCircle) {
+            EmptyDot()
+        } else {
+            ColorDot(color = color)
+        }
+
+        Spacer(modifier = Modifier.width(10.dp))
+
+        Column(
+            modifier = Modifier.weight(1f)
+        ) {
+            Text(
+                text = name,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+
+            description
+                ?.takeIf { it.isNotBlank() }
+                ?.let { value ->
+                    Text(
+                        text = value,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+        }
+
+        if (selected) {
+            Spacer(modifier = Modifier.width(12.dp))
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null
             )
         }
+    }
+}
+
+@Composable
+private fun SelectedTagChip(
+    tag: TimesmithTag,
+    onRemoveClick: () -> Unit
+) {
+    val chipShape = RoundedCornerShape(14.dp)
+
+    Row(
+        modifier = Modifier
+            .clip(chipShape)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = chipShape
+            )
+            .padding(start = 10.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ColorDot(color = tag.color?.let(::parseApiColor))
+        Spacer(modifier = Modifier.width(8.dp))
+        Text(
+            text = tag.name,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Spacer(modifier = Modifier.width(2.dp))
+        IconButton(
+            onClick = onRemoveClick,
+            modifier = Modifier.size(22.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Close,
+                contentDescription = "Remove tag",
+                modifier = Modifier.size(16.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun AddTagChip(
+    expanded: Boolean,
+    onClick: () -> Unit
+) {
+    val chipShape = RoundedCornerShape(14.dp)
+
+    Row(
+        modifier = Modifier
+            .clip(chipShape)
+            .border(
+                width = 1.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = chipShape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(
+            imageVector = if (expanded) Icons.Default.Close else Icons.Default.Add,
+            contentDescription = if (expanded) "Close tag selection" else "Open tag selection",
+            modifier = Modifier.size(18.dp),
+            tint = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@Composable
+private fun TagListRow(
+    tag: TimesmithTag,
+    selected: Boolean,
+    onClick: () -> Unit
+) {
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.onSurface
+    } else {
+        Color.Transparent
+    }
+
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(14.dp))
+            .background(MaterialTheme.colorScheme.surface)
+            .border(1.dp, borderColor, RoundedCornerShape(14.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        ColorDot(color = tag.color?.let(::parseApiColor))
+        Spacer(modifier = Modifier.width(10.dp))
+        Text(
+            text = tag.name,
+            modifier = Modifier.weight(1f),
+            style = MaterialTheme.typography.bodyLarge,
+            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal
+        )
+
+        if (selected) {
+            Icon(
+                imageVector = Icons.Default.Check,
+                contentDescription = null
+            )
+        }
+    }
+}
+
+@Composable
+private fun SectionTitle(
+    title: String
+) {
+    Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        fontWeight = FontWeight.SemiBold
+    )
+}
+
+@Composable
+private fun InfoRow(
+    icon: ImageVector,
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        CallInfoIcon(
+            icon = icon,
+            contentDescription = label
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium
+            )
+        }
+    }
+}
+
+@Composable
+private fun CallInfoIcon(
+    icon: ImageVector,
+    contentDescription: String?
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(18.dp)
+        )
+    }
+}
+
+@Composable
+private fun ColorDot(
+    color: Color?
+) {
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .background(color ?: MaterialTheme.colorScheme.outline)
+    )
+}
+
+@Composable
+private fun EmptyDot() {
+    Box(
+        modifier = Modifier
+            .size(10.dp)
+            .clip(CircleShape)
+            .border(
+                width = 1.4.dp,
+                color = MaterialTheme.colorScheme.outline,
+                shape = CircleShape
+            )
+    )
+}
+
+@Composable
+private fun exportFieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+    focusedTextColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedTextColor = MaterialTheme.colorScheme.onSurface,
+    focusedContainerColor = Color.Transparent,
+    unfocusedContainerColor = Color.Transparent,
+    cursorColor = MaterialTheme.colorScheme.onSurface,
+    focusedLabelColor = MaterialTheme.colorScheme.onSurface,
+    unfocusedLabelColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedPlaceholderColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    focusedSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+    unfocusedSupportingTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+)
+
+private fun parseApiColor(raw: String?): Color? {
+    val value = raw
+        ?.trim()
+        ?.removePrefix("#")
+        ?.takeIf { it.length == 6 || it.length == 8 }
+        ?: return null
+
+    return runCatching {
+        Color(AndroidColor.parseColor("#$value"))
+    }.getOrNull()
+}
+
+private fun normalizePhoneNumberForDisplay(number: String): String {
+    val digits = number.filter { it.isDigit() }
+
+    return when {
+        digits.length == 9 -> {
+            "${digits.substring(0, 3)} ${digits.substring(3, 6)} ${digits.substring(6, 9)}"
+        }
+
+        digits.length == 12 && digits.startsWith("420") -> {
+            "+420 ${digits.substring(3, 6)} ${digits.substring(6, 9)} ${digits.substring(9, 12)}"
+        }
+
+        number.isBlank() -> "Unknown number"
+        else -> number.trim()
     }
 }
