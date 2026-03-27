@@ -118,7 +118,6 @@ private data class TimeEntryDisplayItem(
     val startInstant: Instant?,
     val endInstant: Instant?,
     val day: LocalDate?,
-    val timeRangeLabel: String
 )
 
 private data class GroupedTimeEntry(
@@ -699,7 +698,6 @@ private fun TimeEntryListEntryCard(
 
                     DurationRow(
                         durationText = durationText,
-                        timeRangeText = item.timeRangeLabel,
                         modifier = Modifier.padding(top = 8.dp)
                     )
 
@@ -730,7 +728,6 @@ private fun TimeEntryListEntryCard(
 @Composable
 private fun DurationRow(
     durationText: String,
-    timeRangeText: String,
     modifier: Modifier = Modifier
 ) {
     Row(
@@ -745,18 +742,6 @@ private fun DurationRow(
                 fontWeight = FontWeight.Medium
             ),
             color = MaterialTheme.colorScheme.onSurface
-        )
-
-        Spacer(modifier = Modifier.weight(1f))
-
-        Text(
-            text = timeRangeText,
-            style = MaterialTheme.typography.bodySmall.copy(
-                fontFamily = JetBrainsMono,
-                fontWeight = FontWeight.Medium
-            ),
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            maxLines = 1
         )
     }
 }
@@ -981,11 +966,6 @@ private fun buildSections(
             startInstant = startInstant,
             endInstant = endInstant,
             day = day,
-            timeRangeLabel = buildTimeRangeLabel(
-                startInstant = startInstant,
-                endInstant = endInstant,
-                zoneId = zoneId
-            )
         )
     }
 
@@ -1087,17 +1067,6 @@ private fun sectionOrder(
         null -> 3
         else -> 2
     }
-}
-
-private fun buildTimeRangeLabel(
-    startInstant: Instant?,
-    endInstant: Instant?,
-    zoneId: ZoneId
-): String {
-    val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-    val start = startInstant?.atZone(zoneId)?.toLocalTime()?.format(formatter) ?: "—"
-    val end = endInstant?.atZone(zoneId)?.toLocalTime()?.format(formatter) ?: "—"
-    return "$start - $end"
 }
 
 private fun String?.toInstantOrNull(): Instant? {
