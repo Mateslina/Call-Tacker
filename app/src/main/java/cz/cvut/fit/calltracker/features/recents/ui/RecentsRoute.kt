@@ -27,6 +27,7 @@ import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
 import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
 import cz.cvut.fit.calltracker.core.di.TimesmithEntryPoint
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
@@ -40,6 +41,13 @@ fun RecentsRoute(
     contentPadding: PaddingValues,
     onOpenContactDetail: (String) -> Unit,
     onOpenTimesmithExport: (List<CallLogEntry>) -> Unit,
+    onOpenTimeEntryDetail: (String) -> Unit,
+    onOpenTimeEntryGroupDetail: (
+        primaryEntryId: String,
+        entryIds: List<String>,
+        groupTitle: String,
+        groupDurationSeconds: Long
+    ) -> Unit,
     onOpenSettings: () -> Unit,
     viewModel: RecentsViewModel = hiltViewModel()
 ) {
@@ -54,6 +62,7 @@ fun RecentsRoute(
     )
 
     val timesmithRepository = timesmithEntryPoint.timesmithRepository()
+    val exportedCallsStore = timesmithEntryPoint.exportedCallsStore()
 
     var isTimesmithLoggedIn by androidx.compose.runtime.remember {
         mutableStateOf(timesmithRepository.isLoggedIn())
@@ -150,6 +159,7 @@ fun RecentsRoute(
                     contentPadding = contentPadding,
                     state = state,
                     isTimesmithLoggedIn = isTimesmithLoggedIn,
+                    exportedCallsStore = exportedCallsStore,
                     onOpenSettings = onOpenSettings,
                     onSearchQueryChanged = {
                         viewModel.onEvent(RecentsUiEvent.SearchQueryChanged(it))
@@ -169,6 +179,8 @@ fun RecentsRoute(
                     onExportToTimesmith = { entries ->
                         viewModel.onEvent(RecentsUiEvent.ExportToTimesmithRequested(entries))
                     },
+                    onOpenTimeEntryDetail = onOpenTimeEntryDetail,
+                    onOpenTimeEntryGroupDetail = onOpenTimeEntryGroupDetail,
                     onReachedListEnd = {
                         viewModel.onEvent(RecentsUiEvent.ReachedListEnd)
                     },

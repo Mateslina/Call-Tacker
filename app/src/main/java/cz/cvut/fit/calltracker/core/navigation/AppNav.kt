@@ -170,6 +170,21 @@ fun AppNav() {
                     onOpenTimesmithExport = { entries ->
                         navController.navigate(Route.TimesmithCallExport.create(entries))
                     },
+                    onOpenTimeEntryDetail = { entryId ->
+                        navController.navigate(Route.TimeEntryEdit.create(entryId))
+                    },
+                    onOpenTimeEntryGroupDetail = { primaryEntryId, entryIds, groupTitle, groupDurationSeconds ->
+                        navController.navigate(
+                            Route.TimeEntryEdit.createGroup(
+                                primaryEntryId = primaryEntryId,
+                                entryIds = entryIds,
+                                groupTitle = groupTitle,
+                                groupStartTime = "",
+                                groupEndTime = "",
+                                groupDurationSeconds = groupDurationSeconds
+                            )
+                        )
+                    },
                     onOpenSettings = {
                         if (repo.isLoggedIn()) {
                             navController.navigate(Route.TimeTrackingSettings.route)

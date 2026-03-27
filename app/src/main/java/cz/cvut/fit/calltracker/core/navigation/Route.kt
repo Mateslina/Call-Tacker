@@ -13,8 +13,8 @@ sealed class Route(val route: String) {
     data object TimeEntries : Route("time_entries")
 
     data object TimeEntryEdit : Route(
-        "time_entry_edit/{entryId}?" +
-                "mode={mode}" +
+        "time_entry_edit/{entryId}" +
+                "?mode={mode}" +
                 "&entryIds={entryIds}" +
                 "&groupTitle={groupTitle}" +
                 "&groupStartTime={groupStartTime}" +
@@ -33,15 +33,13 @@ sealed class Route(val route: String) {
         const val MODE_GROUP = "group"
 
         fun create(entryId: String): String {
-            return buildString {
-                append("time_entry_edit/${Uri.encode(entryId)}")
-                append("?$ARG_MODE=$MODE_SINGLE")
-                append("&$ARG_ENTRY_IDS=")
-                append("&$ARG_GROUP_TITLE=")
-                append("&$ARG_GROUP_START_TIME=")
-                append("&$ARG_GROUP_END_TIME=")
-                append("&$ARG_GROUP_DURATION_SECONDS=0")
-            }
+            return "time_entry_edit/${Uri.encode(entryId)}" +
+                    "?mode=$MODE_SINGLE" +
+                    "&entryIds=" +
+                    "&groupTitle=" +
+                    "&groupStartTime=" +
+                    "&groupEndTime=" +
+                    "&groupDurationSeconds=0"
         }
 
         fun createGroup(
@@ -52,16 +50,13 @@ sealed class Route(val route: String) {
             groupEndTime: String,
             groupDurationSeconds: Long
         ): String {
-            val encodedIds = Uri.encode(entryIds.joinToString(","))
-            return buildString {
-                append("time_entry_edit/${Uri.encode(primaryEntryId)}")
-                append("?$ARG_MODE=$MODE_GROUP")
-                append("&$ARG_ENTRY_IDS=$encodedIds")
-                append("&$ARG_GROUP_TITLE=${Uri.encode(groupTitle)}")
-                append("&$ARG_GROUP_START_TIME=${Uri.encode(groupStartTime)}")
-                append("&$ARG_GROUP_END_TIME=${Uri.encode(groupEndTime)}")
-                append("&$ARG_GROUP_DURATION_SECONDS=$groupDurationSeconds")
-            }
+            return "time_entry_edit/${Uri.encode(primaryEntryId)}" +
+                    "?mode=$MODE_GROUP" +
+                    "&entryIds=${Uri.encode(entryIds.joinToString(","))}" +
+                    "&groupTitle=${Uri.encode(groupTitle)}" +
+                    "&groupStartTime=${Uri.encode(groupStartTime)}" +
+                    "&groupEndTime=${Uri.encode(groupEndTime)}" +
+                    "&groupDurationSeconds=$groupDurationSeconds"
         }
     }
 

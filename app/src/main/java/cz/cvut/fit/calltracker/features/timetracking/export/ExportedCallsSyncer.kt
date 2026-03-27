@@ -24,17 +24,26 @@ class ExportedCallsSyncer @Inject constructor(
 
         timesmithRepository.refreshTags(force = false)
 
-        val syncTag = timesmithRepository
-            .getCachedTags()
-            .firstOrNull { it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true) }
-            ?: return 0
-
         val fromInstant = Instant.now().minus(SYNC_WINDOW_DAYS, ChronoUnit.DAYS)
         val localCalls = loadRecentLocalCalls(
             fromEpochMillis = fromInstant.toEpochMilli()
         )
+        val recentLocalCallIds = localCalls.map(CallLogEntry::id)
 
         if (localCalls.isEmpty()) {
+            return 0
+        }
+
+        val syncTag = timesmithRepository
+            .getCachedTags()
+            .firstOrNull { it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true) }
+
+        if (syncTag == null) {
+            exportedCallsStore.syncRecentMappings(
+                currentMappings = emptyMap(),
+                recentCallLogIds = recentLocalCallIds
+            )
+            Log.d(TAG, "syncRecentExportedCalls: no sync tag found, cleared recent exported flags")
             return 0
         }
 
@@ -43,20 +52,24 @@ class ExportedCallsSyncer @Inject constructor(
             fromIso = fromInstant.toString()
         )
 
-        if (remoteEntries.isEmpty()) {
-            return 0
+        val matched = if (remoteEntries.isEmpty()) {
+            emptyMap()
+        } else {
+            matchRemoteEntriesToLocalCalls(
+                localCalls = localCalls,
+                remoteEntries = remoteEntries
+            )
         }
 
-        val matched = matchRemoteEntriesToLocalCalls(
-            localCalls = localCalls,
-            remoteEntries = remoteEntries
+        exportedCallsStore.syncRecentMappings(
+            currentMappings = matched,
+            recentCallLogIds = recentLocalCallIds
         )
 
-        if (matched.isNotEmpty()) {
-            exportedCallsStore.markExported(matched)
-        }
-
-        Log.d(TAG, "syncRecentExportedCalls: restored ${matched.size} exported calls")
+        Log.d(
+            TAG,
+            "syncRecentExportedCalls: restored ${matched.size} exported calls and reconciled deletions"
+        )
         return matched.size
     }
 

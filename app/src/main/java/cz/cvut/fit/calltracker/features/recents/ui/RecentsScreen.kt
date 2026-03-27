@@ -44,9 +44,11 @@ import cz.cvut.fit.calltracker.features.recents.presentation.GroupedRecentCall
 import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiState
 import cz.cvut.fit.calltracker.features.recents.presentation.buildRecentSections
 import cz.cvut.fit.calltracker.features.recents.presentation.formatDuration
+import cz.cvut.fit.calltracker.features.recents.presentation.formatPhoneNumberForDisplay
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 
 private sealed interface SelectedRecentSheetTarget {
     data class Group(val group: GroupedRecentCall) : SelectedRecentSheetTarget
@@ -62,6 +64,7 @@ fun RecentsScreen(
     contentPadding: PaddingValues,
     state: RecentsUiState,
     isTimesmithLoggedIn: Boolean,
+    exportedCallsStore: ExportedCallsStore,
     onOpenSettings: () -> Unit,
     onSearchQueryChanged: (String) -> Unit,
     onDirectionFilterSelected: (CallDirectionFilter) -> Unit,
@@ -69,6 +72,13 @@ fun RecentsScreen(
     onCopyNumber: (String) -> Unit,
     onSendSms: (String) -> Unit,
     onExportToTimesmith: (List<CallLogEntry>) -> Unit,
+    onOpenTimeEntryDetail: (String) -> Unit,
+    onOpenTimeEntryGroupDetail: (
+        primaryEntryId: String,
+        entryIds: List<String>,
+        groupTitle: String,
+        groupDurationSeconds: Long
+    ) -> Unit,
     onReachedListEnd: () -> Unit,
     onMessageShown: () -> Unit
 ) {
@@ -87,6 +97,21 @@ fun RecentsScreen(
         "Export to Timesmith"
     } else {
         "Log in first to export call to Timesmith"
+    }
+
+    fun exportedEntryIdFor(callLogId: String): String? {
+        return exportedCallsStore.getExportedTimeEntryId(callLogId)
+            ?.takeIf { it.isNotBlank() }
+    }
+
+    fun exportedEntryIdsForGroup(entries: List<CallLogEntry>): List<String> {
+        return entries.mapNotNull { exportedEntryIdFor(it.id) }
+    }
+
+    fun canOpenExportedGroup(group: GroupedRecentCall): Boolean {
+        if (group.entries.isEmpty()) return false
+        if (!group.entries.all { it.id in state.exportedCallLogIds }) return false
+        return exportedEntryIdsForGroup(group.entries).size == group.entries.size
     }
 
     LaunchedEffect(state.message) {
@@ -311,6 +336,12 @@ fun RecentsScreen(
         is SelectedRecentSheetTarget.Group -> {
             val group = target.group
             val entry = group.primaryEntry
+            val canOpenWholeGroup = group.count > 1 && canOpenExportedGroup(group)
+            val exportedGroupEntryIds = if (canOpenWholeGroup) {
+                exportedEntryIdsForGroup(group.entries)
+            } else {
+                emptyList()
+            }
 
             RecentEntryActionsSheet(
                 entry = entry,
@@ -320,12 +351,56 @@ fun RecentsScreen(
                 } else {
                     null
                 },
-                exportLabel = if (group.count > 1) {
-                    if (isTimesmithLoggedIn) {
-                        "Export whole group to Timesmith"
-                    } else {
-                        "Log in first to export calls to Timesmith"
+                exportLabel = when {
+                    canOpenWholeGroup -> "View corresponding time entry group"
+                    group.count > 1 && isTimesmithLoggedIn -> "Export whole group to Timesmith"
+                    group.count > 1 -> "Log in first to export calls to Timesmith"
+                    exportedEntryIdFor(entry.id) != null -> "View corresponding time entry"
+                    else -> singleExportLabel
+                },
+                onDismiss = { selectedSheetTarget = null },
+                onCopyNumber = {
+                    selectedSheetTarget = null
+                    onCopyNumber(entry.number)
+                },
+                onSendSms = {
+                    selectedSheetTarget = null
+                    onSendSms(entry.number)
+                },
+                onExportToTimesmith = {
+                    selectedSheetTarget = null
+
+                    when {
+                        canOpenWholeGroup && exportedGroupEntryIds.isNotEmpty() -> {
+                            onOpenTimeEntryGroupDetail(
+                                exportedGroupEntryIds.first(),
+                                exportedGroupEntryIds,
+                                entry.displayName?.takeIf { it.isNotBlank() }
+                                    ?: formatPhoneNumberForDisplay(entry.number).ifBlank { "Tracked calls group" },
+                                group.totalDurationSeconds
+                            )
+                        }
+
+                        exportedEntryIdFor(entry.id) != null && group.count == 1 -> {
+                            onOpenTimeEntryDetail(exportedEntryIdFor(entry.id).orEmpty())
+                        }
+
+                        else -> {
+                            onExportToTimesmith(group.entries)
+                        }
                     }
+                }
+            )
+        }
+
+        is SelectedRecentSheetTarget.Entry -> {
+            val entry = target.entry
+            val exportedEntryId = exportedEntryIdFor(entry.id)
+
+            RecentEntryActionsSheet(
+                entry = entry,
+                exportLabel = if (exportedEntryId != null) {
+                    "View corresponding time entry"
                 } else {
                     singleExportLabel
                 },
@@ -340,29 +415,11 @@ fun RecentsScreen(
                 },
                 onExportToTimesmith = {
                     selectedSheetTarget = null
-                    onExportToTimesmith(group.entries)
-                }
-            )
-        }
-
-        is SelectedRecentSheetTarget.Entry -> {
-            val entry = target.entry
-
-            RecentEntryActionsSheet(
-                entry = entry,
-                exportLabel = singleExportLabel,
-                onDismiss = { selectedSheetTarget = null },
-                onCopyNumber = {
-                    selectedSheetTarget = null
-                    onCopyNumber(entry.number)
-                },
-                onSendSms = {
-                    selectedSheetTarget = null
-                    onSendSms(entry.number)
-                },
-                onExportToTimesmith = {
-                    selectedSheetTarget = null
-                    onExportToTimesmith(listOf(entry))
+                    if (exportedEntryId != null) {
+                        onOpenTimeEntryDetail(exportedEntryId)
+                    } else {
+                        onExportToTimesmith(listOf(entry))
+                    }
                 }
             )
         }

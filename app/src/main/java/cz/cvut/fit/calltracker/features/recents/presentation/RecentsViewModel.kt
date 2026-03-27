@@ -16,6 +16,8 @@ import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -47,6 +49,15 @@ class RecentsViewModel @Inject constructor(
 
     private var isTimesmithLoggedIn = false
     private var hasSyncedForCurrentLogin = false
+
+
+    init {
+        exportedCallsStore.observeExportedCallLogIds()
+            .onEach { exportedIds ->
+                updateState { it.copy(exportedCallLogIds = exportedIds) }
+            }
+            .launchIn(viewModelScope)
+    }
 
     fun onEvent(event: RecentsUiEvent) {
         when (event) {
