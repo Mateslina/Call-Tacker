@@ -11,6 +11,8 @@ data class TimeTrackingSettingsUiState(
     val selectedProjectId: String? = null,
     val selectedTagIds: Set<String> = emptySet(),
     val billable: Boolean = true,
+    val automaticCallSyncEnabled: Boolean = true,
+    val pendingExportsCount: Int = 0,
     val errorMessage: String? = null,
     val savedMessage: String? = null
 ) {

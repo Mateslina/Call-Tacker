@@ -22,8 +22,10 @@ class ExportedCallsSyncer @Inject constructor(
     suspend fun syncRecentExportedCalls(): Int {
         if (!timesmithRepository.isLoggedIn()) return 0
 
+        timesmithRepository.refreshTags(force = false)
+
         val syncTag = timesmithRepository
-            .getTags()
+            .getCachedTags()
             .firstOrNull { it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true) }
             ?: return 0
 
@@ -182,5 +184,6 @@ class ExportedCallsSyncer @Inject constructor(
         private const val SYNC_WINDOW_DAYS = 90L
         private const val START_TIME_TOLERANCE_MILLIS = 1_500L
         private const val DURATION_TOLERANCE_SECONDS = 1L
+        private const val CALL_TRACKER_SYNC_TAG_NAME = "CallTracker"
     }
 }

@@ -7,6 +7,7 @@ import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsSyncer
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -76,6 +77,7 @@ class TimesmithAuthViewModel @Inject constructor(
                     email = email,
                     password = password
                 )
+                warmUpTimesmithCache(force = true)
             }.onSuccess {
                 _uiState.update {
                     it.copy(
@@ -126,6 +128,7 @@ class TimesmithAuthViewModel @Inject constructor(
 
             runCatching {
                 repository.getCurrentUser()
+                warmUpTimesmithCache(force = false)
             }.onSuccess {
                 _uiState.update {
                     it.copy(
@@ -146,6 +149,24 @@ class TimesmithAuthViewModel @Inject constructor(
                         password = ""
                     )
                 }
+            }
+        }
+    }
+
+    private suspend fun warmUpTimesmithCache(force: Boolean) {
+        kotlinx.coroutines.coroutineScope {
+            val projectsJob = async {
+                repository.refreshProjects(force = force)
+            }
+            val tagsJob = async {
+                repository.refreshTags(force = force)
+            }
+
+            projectsJob.await()
+            tagsJob.await()
+
+            runCatching {
+                repository.refreshTrackedTimeEntries(force = force)
             }
         }
     }

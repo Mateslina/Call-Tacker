@@ -9,9 +9,13 @@ import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequ
 import cz.cvut.fit.calltracker.features.timetracking.CallTimeEntryMappingUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -33,7 +37,11 @@ class TimeEntryEditViewModel @Inject constructor(
     )
     val uiState: StateFlow<TimeEntryEditUiState> = _uiState.asStateFlow()
 
+    private var observeJob: Job? = null
+    private var hasHydratedForm = false
+
     init {
+        observeCachedData()
         load()
     }
 
@@ -58,32 +66,13 @@ class TimeEntryEditViewModel @Inject constructor(
             }
 
             runCatching {
-                val entry = timesmithRepository.getTimeEntry(entryId)
-                val projects = timesmithRepository.getProjects()
-                val tags = timesmithRepository.getTags()
+                timesmithRepository.refreshProjects(force = false)
+                timesmithRepository.refreshTags(force = false)
 
-                Triple(entry, projects, tags)
-            }.onSuccess { result ->
-                val entry = result.first
-                val projects = result.second
-                val tags = result.third
-
-                _uiState.value = TimeEntryEditUiState(
-                    isLoading = false,
-                    entryId = entry.id,
-                    description = entry.description.orEmpty(),
-                    billable = entry.billable,
-                    startTime = entry.startTime,
-                    endTime = entry.endTime.orEmpty(),
-                    selectedProjectId = entry.projectId?.takeIf { id ->
-                        projects.any { it.id == id }
-                    },
-                    selectedTagIds = entry.safeTagIds.filter { id ->
-                        tags.any { it.id == id }
-                    }.toSet(),
-                    projects = projects,
-                    tags = tags
-                )
+                val cachedEntry = timesmithRepository.getCachedTrackedTimeEntry(entryId)
+                if (cachedEntry == null) {
+                    timesmithRepository.getTimeEntry(entryId)
+                }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
@@ -202,5 +191,63 @@ class TimeEntryEditViewModel @Inject constructor(
 
     fun onSavedMessageShown() {
         _uiState.update { it.copy(savedMessage = null) }
+    }
+
+    private fun observeCachedData() {
+        if (entryId.isBlank()) return
+
+        observeJob?.cancel()
+        observeJob = combine(
+            timesmithRepository.observeTrackedTimeEntry(entryId),
+            timesmithRepository.observeProjects(),
+            timesmithRepository.observeTags()
+        ) { entry, projects, tags ->
+            Triple(entry, projects, tags)
+        }.onEach { (entry, projects, tags) ->
+            if (entry == null) {
+                _uiState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        projects = projects,
+                        tags = tags
+                    )
+                }
+                return@onEach
+            }
+
+            if (!hasHydratedForm) {
+                hasHydratedForm = true
+                _uiState.value = TimeEntryEditUiState(
+                    isLoading = false,
+                    entryId = entry.id,
+                    description = entry.description.orEmpty(),
+                    billable = entry.billable,
+                    startTime = entry.startTime,
+                    endTime = entry.endTime.orEmpty(),
+                    selectedProjectId = entry.projectId?.takeIf { id ->
+                        projects.any { it.id == id }
+                    },
+                    selectedTagIds = entry.safeTagIds.filter { id ->
+                        tags.any { it.id == id }
+                    }.toSet(),
+                    projects = projects,
+                    tags = tags
+                )
+            } else {
+                _uiState.update { current ->
+                    current.copy(
+                        isLoading = false,
+                        projects = projects,
+                        tags = tags,
+                        selectedProjectId = current.selectedProjectId?.takeIf { selectedId ->
+                            projects.any { it.id == selectedId }
+                        },
+                        selectedTagIds = current.selectedTagIds.filter { selectedId ->
+                            tags.any { it.id == selectedId }
+                        }.toSet()
+                    )
+                }
+            }
+        }.launchIn(viewModelScope)
     }
 }

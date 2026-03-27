@@ -4,6 +4,8 @@ import cz.cvut.fit.calltracker.core.timesmith.auth.TimesmithAccessTokenProvider
 import cz.cvut.fit.calltracker.core.timesmith.auth.TimesmithAccessTokenStore
 import cz.cvut.fit.calltracker.core.timesmith.data.TimesmithRepositoryImpl
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.cvut.fit.calltracker.features.timetracking.export.data.CallExportRepositoryImpl
+import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import dagger.Binds
 import dagger.Module
 import dagger.hilt.InstallIn
@@ -25,4 +27,10 @@ abstract class TimesmithBindingsModule {
     abstract fun bindTimesmithAccessTokenProvider(
         impl: TimesmithAccessTokenStore
     ): TimesmithAccessTokenProvider
+
+    @Binds
+    @Singleton
+    abstract fun bindCallExportRepository(
+        impl: CallExportRepositoryImpl
+    ): CallExportRepository
 }

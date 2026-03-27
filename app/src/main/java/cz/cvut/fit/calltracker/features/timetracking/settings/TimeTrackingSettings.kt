@@ -1,9 +1,7 @@
 package cz.cvut.fit.calltracker.features.timetracking.settings
 
 import javax.inject.Inject
-import javax.inject.Singleton
 
-@Singleton
 class TimeTrackingSettings @Inject constructor(
     private val store: TimeTrackingSettingsStore
 ) {
@@ -24,5 +22,11 @@ class TimeTrackingSettings @Inject constructor(
 
     fun setDefaultBillable(billable: Boolean) {
         store.setDefaultBillable(billable)
+    }
+
+    fun isAutomaticCallSyncEnabled(): Boolean = store.isAutomaticCallSyncEnabled()
+
+    fun setAutomaticCallSyncEnabled(enabled: Boolean) {
+        store.setAutomaticCallSyncEnabled(enabled)
     }
 }

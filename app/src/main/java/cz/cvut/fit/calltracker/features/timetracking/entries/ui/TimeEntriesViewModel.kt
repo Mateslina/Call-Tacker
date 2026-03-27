@@ -3,13 +3,14 @@ package cz.cvut.fit.calltracker.features.timetracking.entries.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
-import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
@@ -19,15 +20,18 @@ class TimeEntriesViewModel @Inject constructor(
     private val timesmithRepository: TimesmithRepository
 ) : ViewModel() {
 
-    private val _uiState = MutableStateFlow(TimeEntriesUiState())
-    val uiState: StateFlow<TimeEntriesUiState> = _uiState.asStateFlow()
+    private val _uiState = MutableStateFlow(
+        TimeEntriesUiState(
+            isLoading = true
+        )
+    )
+    val uiState = _uiState
 
-    private var currentOffset = 0
-    private val pageSize = 20
+    private var observeJob: Job? = null
     private var isLoadMoreInProgress = false
-    private var cachedSyncTagId: String? = null
 
     init {
+        observeCachedData()
         refresh()
     }
 
@@ -38,55 +42,28 @@ class TimeEntriesViewModel @Inject constructor(
     }
 
     fun refresh() {
+        val hadAnyData = _uiState.value.entries.isNotEmpty() ||
+                _uiState.value.projects.isNotEmpty() ||
+                _uiState.value.tags.isNotEmpty()
+
+        _uiState.update {
+            it.copy(
+                isLoading = !hadAnyData,
+                isRefreshing = false,
+                isLoadingMore = false,
+                errorTitle = null,
+                errorDescription = null,
+                errorMessage = null
+            )
+        }
+
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isLoading = true,
-                    isRefreshing = false,
-                    isLoadingMore = false,
-                    errorTitle = null,
-                    errorDescription = null,
-                    errorMessage = null
-                )
-            }
-
-            currentOffset = 0
-
             runCatching {
-                val syncTagId = resolveSyncTagId()
-                val entriesResponse = timesmithRepository.getTimeEntries(
-                    limit = pageSize,
-                    offset = 0,
-                    tagId = syncTagId
-                )
-                val projects = timesmithRepository.getProjects()
-                val tags = timesmithRepository.getTags()
-
-                LoadedPage(
-                    entries = entriesResponse.entries,
-                    remoteCount = entriesResponse.entries.size,
-                    projects = projects,
-                    tags = tags
-                )
-            }.onSuccess { result ->
-                val previousQuery = _uiState.value.searchQuery
-
-                _uiState.value = TimeEntriesUiState(
-                    isLoading = false,
-                    isRefreshing = false,
-                    isLoadingMore = false,
-                    entries = result.entries,
-                    projects = result.projects,
-                    tags = result.tags,
-                    total = result.entries.size,
-                    canLoadMore = result.remoteCount == pageSize,
-                    searchQuery = previousQuery
-                )
-
-                currentOffset = pageSize
+                timesmithRepository.refreshProjects(force = false)
+                timesmithRepository.refreshTags(force = false)
+                timesmithRepository.refreshTrackedTimeEntries(force = false)
             }.onFailure { throwable ->
                 val mapped = mapLoadError(throwable)
-
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -102,53 +79,31 @@ class TimeEntriesViewModel @Inject constructor(
     }
 
     fun onPullToRefresh() {
+        _uiState.update {
+            it.copy(
+                isRefreshing = true,
+                errorTitle = null,
+                errorDescription = null,
+                errorMessage = null
+            )
+        }
+
         viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isRefreshing = true,
-                    errorTitle = null,
-                    errorDescription = null,
-                    errorMessage = null
-                )
-            }
-
-            currentOffset = 0
-
             runCatching {
-                val syncTagId = resolveSyncTagId()
-                val entriesResponse = timesmithRepository.getTimeEntries(
-                    limit = pageSize,
-                    offset = 0,
-                    tagId = syncTagId
-                )
-                val projects = timesmithRepository.getProjects()
-                val tags = timesmithRepository.getTags()
-
-                LoadedPage(
-                    entries = entriesResponse.entries,
-                    remoteCount = entriesResponse.entries.size,
-                    projects = projects,
-                    tags = tags
-                )
-            }.onSuccess { result ->
-                val previousQuery = _uiState.value.searchQuery
-
-                _uiState.value = TimeEntriesUiState(
-                    isLoading = false,
-                    isRefreshing = false,
-                    isLoadingMore = false,
-                    entries = result.entries,
-                    projects = result.projects,
-                    tags = result.tags,
-                    total = result.entries.size,
-                    canLoadMore = result.remoteCount == pageSize,
-                    searchQuery = previousQuery
-                )
-
-                currentOffset = pageSize
+                timesmithRepository.refreshProjects(force = true)
+                timesmithRepository.refreshTags(force = true)
+                timesmithRepository.refreshTrackedTimeEntries(force = true)
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isLoadingMore = false,
+                        canLoadMore = timesmithRepository.canLoadMoreTrackedTimeEntries()
+                    )
+                }
             }.onFailure { throwable ->
                 val mapped = mapLoadError(throwable)
-
                 _uiState.update {
                     it.copy(
                         isLoading = false,
@@ -175,24 +130,14 @@ class TimeEntriesViewModel @Inject constructor(
 
         viewModelScope.launch {
             runCatching {
-                val syncTagId = resolveSyncTagId()
-                timesmithRepository.getTimeEntries(
-                    limit = pageSize,
-                    offset = currentOffset,
-                    tagId = syncTagId
-                )
-            }.onSuccess { response ->
-                _uiState.update { current ->
-                    val merged = (current.entries + response.entries).distinctBy { it.id }
-                    current.copy(
+                timesmithRepository.loadMoreTrackedTimeEntries()
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
                         isLoadingMore = false,
-                        entries = merged,
-                        total = merged.size,
-                        canLoadMore = response.entries.size == pageSize
+                        canLoadMore = timesmithRepository.canLoadMoreTrackedTimeEntries()
                     )
                 }
-
-                currentOffset += pageSize
                 isLoadMoreInProgress = false
             }.onFailure {
                 _uiState.update { current ->
@@ -207,26 +152,32 @@ class TimeEntriesViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
-    private suspend fun resolveSyncTagId(): String {
-        cachedSyncTagId?.let { return it }
-
-        val syncTag = timesmithRepository
-            .getTags()
-            .firstOrNull { it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true) }
-            ?: throw MissingSyncTagException()
-
-        cachedSyncTagId = syncTag.id
-        return syncTag.id
+    private fun observeCachedData() {
+        observeJob?.cancel()
+        observeJob = combine(
+            timesmithRepository.observeTrackedTimeEntries(),
+            timesmithRepository.observeProjects(),
+            timesmithRepository.observeTags()
+        ) { entries, projects, tags ->
+            Triple(entries, projects, tags)
+        }.onEach { (entries, projects, tags) ->
+            _uiState.update { current ->
+                current.copy(
+                    isLoading = false,
+                    isRefreshing = false,
+                    isLoadingMore = false,
+                    entries = entries,
+                    projects = projects,
+                    tags = tags,
+                    total = entries.size,
+                    canLoadMore = timesmithRepository.canLoadMoreTrackedTimeEntries()
+                )
+            }
+        }.launchIn(viewModelScope)
     }
 
     private fun mapLoadError(throwable: Throwable): LoadError {
         return when (throwable) {
-            is MissingSyncTagException -> LoadError(
-                title = "CallTracker tag was not found",
-                description = "Tracked calls can only be loaded from Timesmith entries marked with the required CallTracker sync tag.",
-                message = "Missing CallTracker sync tag."
-            )
-
             is IOException -> LoadError(
                 title = "No internet connection",
                 description = "Check your connection and try again.",
@@ -257,18 +208,9 @@ class TimeEntriesViewModel @Inject constructor(
         }
     }
 
-    private data class LoadedPage(
-        val entries: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry>,
-        val remoteCount: Int,
-        val projects: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject>,
-        val tags: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag>
-    )
-
     private data class LoadError(
         val title: String,
         val description: String,
         val message: String
     )
-
-    private class MissingSyncTagException : IllegalStateException()
 }

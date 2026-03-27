@@ -4,7 +4,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
@@ -14,14 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
@@ -38,11 +38,8 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
-import androidx.compose.material3.Button
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +48,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.hilt.navigation.compose.hiltViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 
@@ -64,6 +63,7 @@ fun TimeTrackingSettingsScreen(
     onProjectSelected: (String?) -> Unit,
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
+    onAutomaticCallSyncChanged: (Boolean) -> Unit,
     onSaveClick: () -> Unit
 ) {
     Scaffold(
@@ -195,7 +195,41 @@ fun TimeTrackingSettingsScreen(
                                         )
                                     }
                                 )
+
                                 HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Automatic call sync") },
+                                    supportingContent = {
+                                        Text(
+                                            "Když export hovoru selže kvůli internetu, uloží se do fronty a po připojení se automaticky odešle."
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = state.automaticCallSyncEnabled,
+                                            onCheckedChange = onAutomaticCallSyncChanged
+                                        )
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Pending exports") },
+                                    supportingContent = {
+                                        Text(
+                                            if (state.pendingExportsCount == 0) {
+                                                "Žádné čekající exporty."
+                                            } else {
+                                                "${state.pendingExportsCount} čekajících exportů ve frontě."
+                                            }
+                                        )
+                                    }
+                                )
+
+                                HorizontalDivider()
+
                                 ListItem(
                                     headlineContent = { Text("Uložení") },
                                     supportingContent = {
@@ -315,3 +349,4 @@ private fun TagChips(
         }
     }
 }
+

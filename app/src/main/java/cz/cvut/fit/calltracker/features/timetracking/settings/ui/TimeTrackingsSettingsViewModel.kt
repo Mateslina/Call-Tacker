@@ -3,6 +3,7 @@ package cz.cvut.fit.calltracker.features.timetracking.settings.ui
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
@@ -15,6 +16,7 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class TimeTrackingSettingsViewModel @Inject constructor(
     private val timesmithRepository: TimesmithRepository,
+    private val callExportRepository: CallExportRepository,
     private val settings: TimeTrackingSettings
 ) : ViewModel() {
 
@@ -22,7 +24,18 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     val uiState: StateFlow<TimeTrackingSettingsUiState> = _uiState.asStateFlow()
 
     init {
+        observePendingExports()
         load()
+    }
+
+    private fun observePendingExports() {
+        viewModelScope.launch {
+            callExportRepository.observePendingCount().collect { count ->
+                _uiState.update {
+                    it.copy(pendingExportsCount = count)
+                }
+            }
+        }
     }
 
     fun load() {
@@ -36,34 +49,44 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             }
 
             runCatching {
-                val projects = timesmithRepository.getProjects()
-                val tags = timesmithRepository.getTags()
+                timesmithRepository.refreshProjects(force = false)
+                timesmithRepository.refreshTags(force = false)
+
+                val projects = timesmithRepository.getCachedProjects()
+                val tags = timesmithRepository.getCachedTags()
 
                 val savedProjectId = settings.getDefaultProject()
                 val savedTagIds = settings.getDefaultTags().toSet()
                 val savedBillable = settings.isDefaultBillable()
+                val automaticCallSyncEnabled = settings.isAutomaticCallSyncEnabled()
 
-                Triple(projects, tags, Triple(savedProjectId, savedTagIds, savedBillable))
-            }.onSuccess { result ->
-                val projects = result.first
-                val tags = result.second
-                val saved = result.third
-
-                val selectedProjectId = saved.first
-                    ?.takeIf { selectedId -> projects.any { it.id == selectedId } }
-
-                val selectedTagIds = saved.second.filter { selectedId ->
-                    tags.any { it.id == selectedId }
-                }.toSet()
-
-                _uiState.value = TimeTrackingSettingsUiState(
-                    isLoading = false,
+                SettingsLoadResult(
                     projects = projects,
                     tags = tags,
-                    selectedProjectId = selectedProjectId,
-                    selectedTagIds = selectedTagIds,
-                    billable = saved.third
+                    selectedProjectId = savedProjectId,
+                    selectedTagIds = savedTagIds,
+                    billable = savedBillable,
+                    automaticCallSyncEnabled = automaticCallSyncEnabled
                 )
+            }.onSuccess { result ->
+                val selectedProjectId = result.selectedProjectId
+                    ?.takeIf { selectedId -> result.projects.any { it.id == selectedId } }
+
+                val selectedTagIds = result.selectedTagIds
+                    .filter { selectedId -> result.tags.any { it.id == selectedId } }
+                    .toSet()
+
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        projects = result.projects,
+                        tags = result.tags,
+                        selectedProjectId = selectedProjectId,
+                        selectedTagIds = selectedTagIds,
+                        billable = result.billable,
+                        automaticCallSyncEnabled = result.automaticCallSyncEnabled
+                    )
+                }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
@@ -109,6 +132,15 @@ class TimeTrackingSettingsViewModel @Inject constructor(
         }
     }
 
+    fun onAutomaticCallSyncChanged(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                automaticCallSyncEnabled = enabled,
+                savedMessage = null
+            )
+        }
+    }
+
     fun onSaveClick() {
         viewModelScope.launch {
             _uiState.update {
@@ -120,37 +152,42 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             }
 
             runCatching {
-                val state = _uiState.value
-                settings.setDefaultProject(state.selectedProjectId)
-                settings.setDefaultTags(state.selectedTagIds.toList())
-                settings.setDefaultBillable(state.billable)
+                settings.setDefaultProject(_uiState.value.selectedProjectId)
+                settings.setDefaultTags(_uiState.value.selectedTagIds.toList())
+                settings.setDefaultBillable(_uiState.value.billable)
+                settings.setAutomaticCallSyncEnabled(_uiState.value.automaticCallSyncEnabled)
             }.onSuccess {
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        savedMessage = "Nastavení uloženo."
+                        savedMessage = "Nastavení bylo uloženo."
                     )
                 }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        errorMessage = throwable.message ?: "Uložení selhalo."
+                        errorMessage = throwable.message ?: "Nepodařilo se uložit Timesmith settings."
                     )
                 }
             }
         }
     }
 
-    fun onSavedMessageShown() {
-        _uiState.update {
-            it.copy(savedMessage = null)
-        }
+    fun onErrorMessageShown() {
+        _uiState.update { it.copy(errorMessage = null) }
     }
 
-    fun onErrorMessageShown() {
-        _uiState.update {
-            it.copy(errorMessage = null)
-        }
+    fun onSavedMessageShown() {
+        _uiState.update { it.copy(savedMessage = null) }
     }
+
+    private data class SettingsLoadResult(
+        val projects: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject>,
+        val tags: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag>,
+        val selectedProjectId: String?,
+        val selectedTagIds: Set<String>,
+        val billable: Boolean,
+        val automaticCallSyncEnabled: Boolean
+    )
 }

@@ -1,6 +1,8 @@
 package cz.cvut.fit.calltracker.core.di
 
 import android.util.Log
+import com.google.gson.Gson
+import com.google.gson.GsonBuilder
 import cz.cvut.fit.calltracker.core.timesmith.api.TimesmithApiDescription
 import cz.cvut.fit.calltracker.core.timesmith.auth.TimesmithAccessTokenProvider
 import dagger.Module
@@ -20,6 +22,12 @@ object TimesmithNetworkModule {
 
     private const val TIMESMITH_BASE_URL = "https://app.timesmith.app/"
     private const val TAG = "TimesmithHttp"
+
+    @Provides
+    @Singleton
+    fun provideGson(): Gson {
+        return GsonBuilder().create()
+    }
 
     @Provides
     @Singleton
@@ -55,7 +63,6 @@ object TimesmithNetworkModule {
     @Singleton
     fun provideTimesmithLoggingInterceptor(): HttpLoggingInterceptor {
         return HttpLoggingInterceptor { message ->
-            // filtrujeme jen relevantní JSON a request/response
             if (
                 message.startsWith("{") ||
                 message.startsWith("[") ||
@@ -86,12 +93,13 @@ object TimesmithNetworkModule {
     @Provides
     @Singleton
     fun provideTimesmithRetrofit(
-        okHttpClient: OkHttpClient
+        okHttpClient: OkHttpClient,
+        gson: Gson
     ): Retrofit {
         return Retrofit.Builder()
             .baseUrl(TIMESMITH_BASE_URL)
             .client(okHttpClient)
-            .addConverterFactory(GsonConverterFactory.create())
+            .addConverterFactory(GsonConverterFactory.create(gson))
             .build()
     }
 

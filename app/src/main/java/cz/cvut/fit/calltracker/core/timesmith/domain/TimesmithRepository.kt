@@ -7,6 +7,7 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntriesResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithUser
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
+import kotlinx.coroutines.flow.Flow
 
 interface TimesmithRepository {
 
@@ -22,6 +23,30 @@ interface TimesmithRepository {
     fun isLoggedIn(): Boolean
 
     fun logout()
+
+    fun observeProjects(): Flow<List<TimesmithProject>>
+
+    fun observeTags(): Flow<List<TimesmithTag>>
+
+    fun observeTrackedTimeEntries(): Flow<List<TimesmithTimeEntry>>
+
+    fun observeTrackedTimeEntry(id: String): Flow<TimesmithTimeEntry?>
+
+    suspend fun refreshProjects(force: Boolean = false)
+
+    suspend fun refreshTags(force: Boolean = false)
+
+    suspend fun refreshTrackedTimeEntries(force: Boolean = false)
+
+    suspend fun loadMoreTrackedTimeEntries()
+
+    fun canLoadMoreTrackedTimeEntries(): Boolean
+
+    suspend fun getCachedProjects(): List<TimesmithProject>
+
+    suspend fun getCachedTags(): List<TimesmithTag>
+
+    suspend fun getCachedTrackedTimeEntry(id: String): TimesmithTimeEntry?
 
     suspend fun getProjects(): List<TimesmithProject>
 

@@ -36,6 +36,7 @@ fun TimeTrackingSettingsRoute(
         onProjectSelected = viewModel::onProjectSelected,
         onTagToggled = viewModel::onTagToggled,
         onBillableChanged = viewModel::onBillableChanged,
+        onAutomaticCallSyncChanged = viewModel::onAutomaticCallSyncChanged,
         onSaveClick = viewModel::onSaveClick
     )
 }

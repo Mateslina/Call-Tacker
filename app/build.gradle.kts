@@ -12,6 +12,10 @@ android {
         version = release(36)
     }
 
+    ksp {
+        arg("room.schemaLocation", "$projectDir/schemas")
+    }
+
     defaultConfig {
         applicationId = "cz.cvut.fit.calltracker"
         minSdk = 29
@@ -53,9 +57,13 @@ dependencies {
     // api
     implementation(libs.retrofit)
     implementation(libs.retrofit.converter.gson)
-
     implementation(libs.okhttp)
     implementation(libs.okhttp.logging)
+
+    // Room
+    implementation(libs.androidx.room.runtime)
+    implementation(libs.androidx.room.ktx)
+    ksp(libs.androidx.room.compiler)
 
     //core dependencies
     implementation(libs.androidx.core.ktx)
