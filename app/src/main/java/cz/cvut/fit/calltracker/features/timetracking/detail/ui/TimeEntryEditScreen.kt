@@ -1,6 +1,8 @@
 package cz.cvut.fit.calltracker.features.timetracking.detail.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -11,6 +13,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,55 +21,109 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
-import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DatePicker
+import androidx.compose.material3.DatePickerDialog
+import androidx.compose.material3.DatePickerDefaults
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TimeInput
+import androidx.compose.material3.TimePickerDefaults
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.material3.rememberDatePickerState
+import androidx.compose.material3.rememberTimePickerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.wear.compose.material3.TextButton
+import androidx.wear.compose.material3.TextButtonDefaults
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithProjectSelectionSection
-import cz.cvut.fit.calltracker.core.ui.components.TimesmithSectionTitle
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithTagSelectionSection
-import cz.cvut.fit.calltracker.core.ui.components.timesmithSelectionFieldColors
+import cz.cvut.fit.calltracker.core.ui.theme.JetBrainsMono
 import cz.cvut.fit.calltracker.features.timetracking.detail.presentation.TimeEntryEditUiState
+import kotlinx.coroutines.android.awaitFrame
 import java.time.Duration
 import java.time.Instant
+import java.time.LocalDate
+import java.time.LocalTime
 import java.time.ZoneId
+import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private const val DESCRIPTION_MAX_LENGTH = 120
+
+private enum class DurationSegment {
+    HOURS,
+    MINUTES,
+    SECONDS
+}
+
+private enum class DurationDirection {
+    FORWARD,
+    BACKWARD
+}
+
+private data class DurationHms(
+    val hours: Int,
+    val minutes: Int,
+    val seconds: Int
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -84,20 +141,83 @@ fun TimeEntryEditScreen(
     onSaveClick: () -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
+
     val actionButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (darkTheme) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.Black,
-        contentColor = if (darkTheme) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White,
+        containerColor = if (darkTheme) Color.White else Color.Black,
+        contentColor = if (darkTheme) Color.Black else Color.White,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
+
+    var showStartTimePicker by rememberSaveable { mutableStateOf(false) }
+    var showEndTimePicker by rememberSaveable { mutableStateOf(false) }
+    var showDatePicker by rememberSaveable { mutableStateOf(false) }
+
+    val startInstant = remember(state.startTime) { parseInstant(state.startTime) }
+    val endInstant = remember(state.endTime) { parseInstant(state.endTime) }
+
+    if (showStartTimePicker) {
+        ComposeTimePickerDialog(
+            title = "Start time",
+            initialInstant = startInstant ?: Instant.now(),
+            onDismiss = { showStartTimePicker = false },
+            onConfirm = { hour, minute ->
+                updateInstantLocalTime(
+                    original = state.startTime,
+                    hour = hour,
+                    minute = minute
+                )?.let(onStartTimeChanged)
+                showStartTimePicker = false
+            }
+        )
+    }
+
+    if (showEndTimePicker) {
+        ComposeTimePickerDialog(
+            title = "End time",
+            initialInstant = endInstant ?: startInstant ?: Instant.now(),
+            onDismiss = { showEndTimePicker = false },
+            onConfirm = { hour, minute ->
+                updateInstantLocalTime(
+                    original = state.endTime,
+                    hour = hour,
+                    minute = minute
+                )?.let(onEndTimeChanged)
+                showEndTimePicker = false
+            }
+        )
+    }
+
+    if (showDatePicker) {
+        ComposeDatePickerDialog(
+            title = "Date",
+            initialInstant = startInstant ?: Instant.now(),
+            onDismiss = { showDatePicker = false },
+            onConfirm = { year, month, dayOfMonth ->
+                updateInstantLocalDate(
+                    original = state.startTime,
+                    year = year,
+                    month = month,
+                    dayOfMonth = dayOfMonth
+                )?.let(onStartTimeChanged)
+
+                updateInstantLocalDate(
+                    original = state.endTime,
+                    year = year,
+                    month = month,
+                    dayOfMonth = dayOfMonth
+                )?.let(onEndTimeChanged)
+
+                showDatePicker = false
+            }
+        )
+    }
 
     Scaffold(
         topBar = {
             CenterAlignedTopAppBar(
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(),
-                title = {
-                    Text("Time entry detail")
-                },
+                title = { Text("Time entry detail") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
@@ -148,25 +268,25 @@ fun TimeEntryEditScreen(
                             .padding(horizontal = 16.dp, vertical = 16.dp),
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        EntrySummaryCard(state = state)
-
-                        DescriptionSection(
+                        EntryMainInfoCard(
                             description = state.description,
-                            onDescriptionChanged = { value ->
-                                onDescriptionChanged(value.take(DESCRIPTION_MAX_LENGTH))
-                            }
+                            startTime = state.startTime,
+                            endTime = state.endTime,
+                            onDescriptionChanged = onDescriptionChanged,
+                            onDurationChanged = { durationSeconds ->
+                                calculateEndTimeFromDuration(
+                                    startTime = state.startTime,
+                                    durationSeconds = durationSeconds
+                                )?.let(onEndTimeChanged)
+                            },
+                            onEditStartClick = { showStartTimePicker = true },
+                            onEditEndClick = { showEndTimePicker = true },
+                            onEditDateClick = { showDatePicker = true }
                         )
 
                         BillableSection(
                             billable = state.billable,
                             onBillableChanged = onBillableChanged
-                        )
-
-                        DateTimeSection(
-                            startTime = state.startTime,
-                            endTime = state.endTime,
-                            onStartTimeChanged = onStartTimeChanged,
-                            onEndTimeChanged = onEndTimeChanged
                         )
 
                         TimesmithProjectSelectionSection(
@@ -178,7 +298,10 @@ fun TimeEntryEditScreen(
                         TimesmithTagSelectionSection(
                             selectedTagIds = state.selectedTagIds,
                             tags = state.tags,
-                            onTagToggled = onTagToggled
+                            onTagToggled = onTagToggled,
+                            requiredTagId = state.requiredTagId,
+                            requiredTagName = state.requiredTagName,
+                            requiredTagHelpText = state.requiredTagHelpText
                         )
 
                         SaveSection(
@@ -196,10 +319,21 @@ fun TimeEntryEditScreen(
 }
 
 @Composable
-private fun EntrySummaryCard(
-    state: TimeEntryEditUiState
+private fun EntryMainInfoCard(
+    description: String,
+    startTime: String,
+    endTime: String,
+    onDescriptionChanged: (String) -> Unit,
+    onDurationChanged: (Long) -> Unit,
+    onEditStartClick: () -> Unit,
+    onEditEndClick: () -> Unit,
+    onEditDateClick: () -> Unit
 ) {
-    val title = state.description.ifBlank { "Untitled activity" }
+    var editSession by rememberSaveable { mutableIntStateOf(0) }
+
+    fun closeInlineEditors() {
+        editSession++
+    }
 
     ElevatedCard(
         modifier = Modifier.fillMaxWidth(),
@@ -211,68 +345,763 @@ private fun EntrySummaryCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Text(
-                text = title,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold
+            InlineEditableTitle(
+                value = description,
+                editSession = editSession,
+                onStartEditing = { closeInlineEditors() },
+                onValueChange = {
+                    onDescriptionChanged(
+                        it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
+                    )
+                }
             )
 
-            Text(
-                text = formatDurationLabel(state.startTime, state.endTime),
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = FontFamily.Monospace
+            InlineEditableDuration(
+                durationSeconds = calculateDurationSeconds(startTime, endTime),
+                editSession = editSession,
+                onStartEditing = { closeInlineEditors() },
+                onApply = onDurationChanged
             )
 
-            InfoRow(
+            HorizontalDivider()
+
+            PickerInfoRow(
                 icon = Icons.Default.Schedule,
-                label = "Time",
-                value = formatTimeRange(state.startTime, state.endTime)
+                label = "Start time",
+                value = formatClockLabel(startTime),
+                onEditClick = {
+                    closeInlineEditors()
+                    onEditStartClick()
+                }
             )
 
-            InfoRow(
+            PickerInfoRow(
+                icon = Icons.Default.AccessTime,
+                label = "End time",
+                value = formatClockLabel(endTime),
+                onEditClick = {
+                    closeInlineEditors()
+                    onEditEndClick()
+                }
+            )
+
+            PickerInfoRow(
                 icon = Icons.Default.CalendarToday,
                 label = "Date",
-                value = formatDateLabel(state.startTime)
+                value = formatDateLabel(startTime),
+                onEditClick = {
+                    closeInlineEditors()
+                    onEditDateClick()
+                }
             )
         }
     }
 }
 
 @Composable
-private fun DescriptionSection(
-    description: String,
-    onDescriptionChanged: (String) -> Unit
+private fun InlineEditableTitle(
+    value: String,
+    editSession: Int,
+    onStartEditing: () -> Unit,
+    onValueChange: (String) -> Unit
 ) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        TimesmithSectionTitle(title = "Description")
+    var isEditing by rememberSaveable { mutableStateOf(false) }
+    var startedInSession by rememberSaveable { mutableIntStateOf(-1) }
 
-        OutlinedTextField(
-            value = description,
-            onValueChange = { value ->
-                onDescriptionChanged(
-                    value
-                        .replace("\n", " ")
-                        .take(DESCRIPTION_MAX_LENGTH)
-                )
-            },
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = true,
-            maxLines = 1,
-            shape = RoundedCornerShape(16.dp),
-            keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences
-            ),
-            placeholder = {
-                Text("Timer description")
-            },
-            supportingText = {
-                Text("${description.length}/$DESCRIPTION_MAX_LENGTH")
-            },
-            colors = timesmithSelectionFieldColors()
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusRequester = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+
+    var textFieldValue by remember(value) {
+        mutableStateOf(
+            TextFieldValue(
+                text = value,
+                selection = TextRange(value.length)
+            )
         )
+    }
+
+    LaunchedEffect(isEditing) {
+        if (isEditing) {
+            delay(50)
+            focusRequester.requestFocus()
+            keyboardController?.show()
+        }
+    }
+
+    LaunchedEffect(editSession) {
+        if (isEditing && startedInSession != editSession) {
+            focusManager.clearFocus(force = true)
+            isEditing = false
+            keyboardController?.hide()
+        }
+    }
+
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        BasicTextField(
+            value = textFieldValue,
+            onValueChange = { updated ->
+                val sanitized = updated.text
+                    .replace("\n", " ")
+                    .take(DESCRIPTION_MAX_LENGTH)
+
+                textFieldValue = updated.copy(
+                    text = sanitized,
+                    selection = TextRange(
+                        updated.selection.end.coerceAtMost(sanitized.length)
+                    )
+                )
+
+                onValueChange(sanitized)
+            },
+            modifier = Modifier
+                .weight(1f)
+                .focusRequester(focusRequester)
+                .heightIn(min = 30.dp)
+                .onFocusChanged { focusState ->
+                    if (!focusState.isFocused && isEditing) {
+                        isEditing = false
+                        keyboardController?.hide()
+                    }
+                },
+            enabled = isEditing,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp,
+                color = MaterialTheme.colorScheme.onSurface
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences,
+                imeAction = ImeAction.Done
+            ),
+            keyboardActions = KeyboardActions(
+                onDone = {
+                    focusManager.clearFocus(force = true)
+                    isEditing = false
+                    keyboardController?.hide()
+                }
+            ),
+            decorationBox = { innerTextField ->
+                if (textFieldValue.text.isBlank() && !isEditing) {
+                    Text(
+                        text = "Untitled activity",
+                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    innerTextField()
+                }
+            }
+        )
+
+        IconButton(
+            onClick = {
+                if (isEditing) {
+                    focusManager.clearFocus(force = true)
+                    isEditing = false
+                    keyboardController?.hide()
+                } else {
+                    onStartEditing()
+                    textFieldValue = TextFieldValue(
+                        text = textFieldValue.text,
+                        selection = TextRange(textFieldValue.text.length)
+                    )
+                    startedInSession = editSession + 1
+                    isEditing = true
+                }
+            }
+        ) {
+            Icon(
+                imageVector = if (isEditing) Icons.Default.Check else Icons.Default.Edit,
+                contentDescription = if (isEditing) "Save name" else "Edit name"
+            )
+        }
+    }
+}
+
+
+@Composable
+private fun InlineEditableDuration(
+    durationSeconds: Long,
+    editSession: Int,
+    onStartEditing: () -> Unit,
+    onApply: (Long) -> Unit
+) {
+    var suppressBlurClose by rememberSaveable { mutableStateOf(false) }
+    var pendingFocusTarget by rememberSaveable { mutableStateOf<DurationSegment?>(null) }
+
+    var isEditing by rememberSaveable { mutableStateOf(false) }
+    var startedInSession by rememberSaveable { mutableIntStateOf(-1) }
+
+    var activeSegment by rememberSaveable { mutableStateOf(DurationSegment.SECONDS) }
+    var direction by rememberSaveable { mutableStateOf(DurationDirection.BACKWARD) }
+
+    var committedHours by rememberSaveable { mutableStateOf(0) }
+    var committedMinutes by rememberSaveable { mutableStateOf(0) }
+    var committedSeconds by rememberSaveable { mutableStateOf(0) }
+
+    var hourValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    var minuteValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+    var secondValue by rememberSaveable(stateSaver = TextFieldValue.Saver) {
+        mutableStateOf(TextFieldValue(""))
+    }
+
+    var hourFocused by rememberSaveable { mutableStateOf(false) }
+    var minuteFocused by rememberSaveable { mutableStateOf(false) }
+    var secondFocused by rememberSaveable { mutableStateOf(false) }
+
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val focusManager = LocalFocusManager.current
+    val hourFocusRequester = remember { FocusRequester() }
+    val minuteFocusRequester = remember { FocusRequester() }
+    val secondFocusRequester = remember { FocusRequester() }
+
+    fun loadCommittedFromDuration() {
+        val hms = secondsToHms(durationSeconds)
+        committedHours = hms.hours
+        committedMinutes = hms.minutes
+        committedSeconds = hms.seconds
+    }
+
+    fun textFieldFor(segment: DurationSegment): TextFieldValue {
+        return when (segment) {
+            DurationSegment.HOURS -> hourValue
+            DurationSegment.MINUTES -> minuteValue
+            DurationSegment.SECONDS -> secondValue
+        }
+    }
+
+    fun setTextFieldFor(segment: DurationSegment, value: TextFieldValue) {
+        when (segment) {
+            DurationSegment.HOURS -> hourValue = value
+            DurationSegment.MINUTES -> minuteValue = value
+            DurationSegment.SECONDS -> secondValue = value
+        }
+    }
+
+    fun setCommittedFor(segment: DurationSegment, value: Int) {
+        when (segment) {
+            DurationSegment.HOURS -> committedHours = value.coerceIn(0, 99)
+            DurationSegment.MINUTES -> committedMinutes = value.coerceIn(0, 59)
+            DurationSegment.SECONDS -> committedSeconds = value.coerceIn(0, 59)
+        }
+    }
+
+    fun maxValueFor(segment: DurationSegment): Int {
+        return when (segment) {
+            DurationSegment.HOURS -> 99
+            DurationSegment.MINUTES -> 59
+            DurationSegment.SECONDS -> 59
+        }
+    }
+
+    fun putCursorToEnd(segment: DurationSegment) {
+        val current = textFieldFor(segment)
+        setTextFieldFor(
+            segment,
+            current.copy(selection = TextRange(current.text.length))
+        )
+    }
+
+    fun resetFieldForFreshInput(segment: DurationSegment) {
+        setTextFieldFor(
+            segment,
+            TextFieldValue("", selection = TextRange(0))
+        )
+    }
+
+    fun applyFieldIfNeeded(segment: DurationSegment) {
+        val text = textFieldFor(segment).text
+        if (text.isBlank()) return
+
+        val parsed = text.toIntOrNull() ?: 0
+        setCommittedFor(segment, parsed.coerceIn(0, maxValueFor(segment)))
+    }
+
+    fun nextSegmentAfterFilled(
+        current: DurationSegment,
+        currentDirection: DurationDirection
+    ): DurationSegment? {
+        return when (currentDirection) {
+            DurationDirection.FORWARD -> when (current) {
+                DurationSegment.HOURS -> DurationSegment.MINUTES
+                DurationSegment.MINUTES -> DurationSegment.SECONDS
+                DurationSegment.SECONDS -> null
+            }
+
+            DurationDirection.BACKWARD -> when (current) {
+                DurationSegment.SECONDS -> DurationSegment.MINUTES
+                DurationSegment.MINUTES -> DurationSegment.HOURS
+                DurationSegment.HOURS -> null
+            }
+        }
+    }
+
+    fun displayedValueFor(segment: DurationSegment): String {
+        val text = textFieldFor(segment).text
+        return when (segment) {
+            DurationSegment.HOURS -> {
+                if (isEditing && activeSegment == segment && text.isNotBlank()) {
+                    text.padStart(2, '0')
+                } else {
+                    committedHours.toString().padStart(2, '0')
+                }
+            }
+
+            DurationSegment.MINUTES -> {
+                if (isEditing && activeSegment == segment && text.isNotBlank()) {
+                    text.padStart(2, '0')
+                } else {
+                    committedMinutes.toString().padStart(2, '0')
+                }
+            }
+
+            DurationSegment.SECONDS -> {
+                if (isEditing && activeSegment == segment && text.isNotBlank()) {
+                    text.padStart(2, '0')
+                } else {
+                    committedSeconds.toString().padStart(2, '0')
+                }
+            }
+        }
+    }
+
+    fun requestSegmentFocus(segment: DurationSegment) {
+        pendingFocusTarget = segment
+    }
+
+    fun selectSegment(
+        segment: DurationSegment,
+        newDirection: DurationDirection,
+        freshInput: Boolean
+    ) {
+        suppressBlurClose = true
+        activeSegment = segment
+        direction = newDirection
+
+        if (freshInput) {
+            resetFieldForFreshInput(segment)
+        } else {
+            putCursorToEnd(segment)
+        }
+
+        requestSegmentFocus(segment)
+    }
+
+    fun applyAndClose() {
+        applyFieldIfNeeded(DurationSegment.HOURS)
+        applyFieldIfNeeded(DurationSegment.MINUTES)
+        applyFieldIfNeeded(DurationSegment.SECONDS)
+
+        onApply(
+            hmsToSeconds(
+                DurationHms(
+                    hours = committedHours,
+                    minutes = committedMinutes,
+                    seconds = committedSeconds
+                )
+            )
+        )
+
+        isEditing = false
+        pendingFocusTarget = null
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+
+    fun startEditing(initialSegment: DurationSegment) {
+        onStartEditing()
+
+        loadCommittedFromDuration()
+
+        hourValue = TextFieldValue("")
+        minuteValue = TextFieldValue("")
+        secondValue = TextFieldValue("")
+
+        isEditing = true
+        startedInSession = editSession + 1
+        suppressBlurClose = true
+
+        val initialDirection = when (initialSegment) {
+            DurationSegment.HOURS -> DurationDirection.FORWARD
+            DurationSegment.MINUTES -> DurationDirection.FORWARD
+            DurationSegment.SECONDS -> DurationDirection.BACKWARD
+        }
+
+        selectSegment(
+            segment = initialSegment,
+            newDirection = initialDirection,
+            freshInput = true
+        )
+    }
+
+    fun updateSegmentText(segment: DurationSegment, updated: TextFieldValue) {
+        val rawDigits = updated.text.filter(Char::isDigit).take(2)
+
+        val cappedText = if (rawDigits.isBlank()) {
+            ""
+        } else {
+            val parsed = rawDigits.toIntOrNull() ?: 0
+            parsed.coerceIn(0, maxValueFor(segment)).toString()
+        }
+
+        val newValue = TextFieldValue(
+            text = cappedText,
+            selection = TextRange(cappedText.length)
+        )
+
+        setTextFieldFor(segment, newValue)
+
+        if (cappedText.isNotBlank()) {
+            setCommittedFor(segment, cappedText.toInt())
+        }
+
+        if (rawDigits.length == 2) {
+            val next = nextSegmentAfterFilled(segment, direction)
+            if (next != null) {
+                selectSegment(
+                    segment = next,
+                    newDirection = direction,
+                    freshInput = true
+                )
+            } else {
+                putCursorToEnd(segment)
+            }
+        }
+    }
+
+    LaunchedEffect(durationSeconds, isEditing) {
+        if (!isEditing) {
+            loadCommittedFromDuration()
+        }
+    }
+
+    LaunchedEffect(editSession) {
+        if (isEditing && startedInSession != editSession) {
+            applyAndClose()
+        }
+    }
+
+    LaunchedEffect(isEditing, pendingFocusTarget) {
+        if (!isEditing) return@LaunchedEffect
+        val target = pendingFocusTarget ?: return@LaunchedEffect
+
+        when (target) {
+            DurationSegment.HOURS -> hourFocusRequester.requestFocus()
+            DurationSegment.MINUTES -> minuteFocusRequester.requestFocus()
+            DurationSegment.SECONDS -> secondFocusRequester.requestFocus()
+        }
+
+        awaitFrame()
+        putCursorToEnd(target)
+        pendingFocusTarget = null
+        keyboardController?.show()
+    }
+
+    LaunchedEffect(hourFocused, minuteFocused, secondFocused, isEditing, suppressBlurClose) {
+        if (!isEditing) return@LaunchedEffect
+
+        if (hourFocused || minuteFocused || secondFocused) {
+            suppressBlurClose = false
+            return@LaunchedEffect
+        }
+
+        if (suppressBlurClose) return@LaunchedEffect
+
+        delay(120)
+
+        if (
+            isEditing &&
+            !hourFocused &&
+            !minuteFocused &&
+            !secondFocused &&
+            !suppressBlurClose
+        ) {
+            applyAndClose()
+        }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                DurationSegmentField(
+                    textFieldValue = hourValue,
+                    displayValue = displayedValueFor(DurationSegment.HOURS),
+                    placeholder = committedHours.toString().padStart(2, '0'),
+                    selected = isEditing && activeSegment == DurationSegment.HOURS,
+                    enabled = isEditing,
+                    focusRequester = hourFocusRequester,
+                    onClick = {
+                        if (isEditing) {
+                            selectSegment(
+                                segment = DurationSegment.HOURS,
+                                newDirection = direction,
+                                freshInput = false
+                            )
+                        } else {
+                            startEditing(DurationSegment.HOURS)
+                        }
+                    },
+                    onValueChange = { updateSegmentText(DurationSegment.HOURS, it) },
+                    onFocusChanged = {
+                        hourFocused = it
+                        if (it) {
+                            activeSegment = DurationSegment.HOURS
+                            putCursorToEnd(DurationSegment.HOURS)
+                        }
+                    }
+                )
+
+                Text(
+                    text = ":",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 28.sp
+                    ),
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                DurationSegmentField(
+                    textFieldValue = minuteValue,
+                    displayValue = displayedValueFor(DurationSegment.MINUTES),
+                    placeholder = committedMinutes.toString().padStart(2, '0'),
+                    selected = isEditing && activeSegment == DurationSegment.MINUTES,
+                    enabled = isEditing,
+                    focusRequester = minuteFocusRequester,
+                    onClick = {
+                        if (isEditing) {
+                            selectSegment(
+                                segment = DurationSegment.MINUTES,
+                                newDirection = direction,
+                                freshInput = false
+                            )
+                        } else {
+                            startEditing(DurationSegment.MINUTES)
+                        }
+                    },
+                    onValueChange = { updateSegmentText(DurationSegment.MINUTES, it) },
+                    onFocusChanged = {
+                        minuteFocused = it
+                        if (it) {
+                            activeSegment = DurationSegment.MINUTES
+                            putCursorToEnd(DurationSegment.MINUTES)
+                        }
+                    }
+                )
+
+                Text(
+                    text = ":",
+                    style = MaterialTheme.typography.headlineMedium.copy(
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.Medium,
+                        fontSize = 28.sp
+                    ),
+                    modifier = Modifier.padding(horizontal = 4.dp)
+                )
+
+                DurationSegmentField(
+                    textFieldValue = secondValue,
+                    displayValue = displayedValueFor(DurationSegment.SECONDS),
+                    placeholder = committedSeconds.toString().padStart(2, '0'),
+                    selected = isEditing && activeSegment == DurationSegment.SECONDS,
+                    enabled = isEditing,
+                    focusRequester = secondFocusRequester,
+                    onClick = {
+                        if (isEditing) {
+                            selectSegment(
+                                segment = DurationSegment.SECONDS,
+                                newDirection = direction,
+                                freshInput = false
+                            )
+                        } else {
+                            startEditing(DurationSegment.SECONDS)
+                        }
+                    },
+                    onValueChange = { updateSegmentText(DurationSegment.SECONDS, it) },
+                    onFocusChanged = {
+                        secondFocused = it
+                        if (it) {
+                            activeSegment = DurationSegment.SECONDS
+                            putCursorToEnd(DurationSegment.SECONDS)
+                        }
+                    }
+                )
+            }
+
+            IconButton(
+                onClick = {
+                    if (isEditing) {
+                        applyAndClose()
+                    } else {
+                        startEditing(DurationSegment.SECONDS)
+                    }
+                }
+            ) {
+                Icon(
+                    imageVector = if (isEditing) Icons.Default.Check else Icons.Default.Edit,
+                    contentDescription = if (isEditing) "Save duration" else "Edit duration"
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DurationSegmentField(
+    textFieldValue: TextFieldValue,
+    displayValue: String,
+    placeholder: String,
+    selected: Boolean,
+    enabled: Boolean,
+    focusRequester: FocusRequester,
+    onClick: () -> Unit,
+    onValueChange: (TextFieldValue) -> Unit,
+    onFocusChanged: (Boolean) -> Unit
+) {
+    val shape = RoundedCornerShape(10.dp)
+
+    Box(
+        modifier = Modifier
+            .clip(shape)
+            .background(
+                if (selected) MaterialTheme.colorScheme.surfaceVariant
+                else Color.Transparent
+            )
+            .border(
+                width = if (selected) 1.dp else 0.dp,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else Color.Transparent,
+                shape = shape
+            )
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp, vertical = 4.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        BasicTextField(
+            value = textFieldValue,
+            onValueChange = onValueChange,
+            modifier = Modifier
+                .width(34.dp)
+                .focusRequester(focusRequester)
+                .onFocusChanged { onFocusChanged(it.isFocused) },
+            enabled = enabled,
+            singleLine = true,
+            textStyle = MaterialTheme.typography.headlineMedium.copy(
+                fontFamily = JetBrainsMono,
+                fontWeight = FontWeight.Medium,
+                fontSize = 28.sp,
+                color = MaterialTheme.colorScheme.onSurface,
+                textAlign = TextAlign.End
+            ),
+            cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
+            keyboardOptions = KeyboardOptions(
+                keyboardType = KeyboardType.Number,
+                imeAction = ImeAction.Next
+            ),
+            decorationBox = { innerTextField ->
+                when {
+                    !enabled -> {
+                        Text(
+                            text = displayValue,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = JetBrainsMono,
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 28.sp,
+                                textAlign = TextAlign.End
+                            ),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            modifier = Modifier.width(34.dp)
+                        )
+                    }
+
+                    textFieldValue.text.isBlank() -> {
+                        Box(
+                            modifier = Modifier.width(34.dp),
+                            contentAlignment = Alignment.CenterEnd
+                        ) {
+                            Text(
+                                text = placeholder,
+                                style = MaterialTheme.typography.headlineMedium.copy(
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Medium,
+                                    fontSize = 28.sp,
+                                    textAlign = TextAlign.End
+                                ),
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.width(34.dp)
+                            )
+                            innerTextField()
+                        }
+                    }
+
+                    else -> {
+                        innerTextField()
+                    }
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun PickerInfoRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String,
+    onEditClick: () -> Unit
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.Top
+    ) {
+        CallInfoIcon(
+            icon = icon,
+            contentDescription = label
+        )
+
+        Spacer(modifier = Modifier.width(12.dp))
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyLarge,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+
+        IconButton(onClick = onEditClick) {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Edit $label"
+            )
+        }
     }
 }
 
@@ -304,60 +1133,12 @@ private fun BillableSection(
                         checkedTrackColor = MaterialTheme.colorScheme.onSurface,
                         checkedBorderColor = MaterialTheme.colorScheme.onSurface,
                         uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = androidx.compose.ui.graphics.Color.Transparent,
+                        uncheckedTrackColor = MaterialTheme.colorScheme.surface,
                         uncheckedBorderColor = MaterialTheme.colorScheme.outline
                     )
                 )
             }
         )
-    }
-}
-
-@Composable
-private fun DateTimeSection(
-    startTime: String,
-    endTime: String,
-    onStartTimeChanged: (String) -> Unit,
-    onEndTimeChanged: (String) -> Unit
-) {
-    Column(
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        TimesmithSectionTitle(title = "Time")
-
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(14.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedTextField(
-                    value = startTime,
-                    onValueChange = onStartTimeChanged,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    label = { Text("Start time") },
-                    placeholder = { Text("2026-03-27T08:00:00Z") },
-                    colors = timesmithSelectionFieldColors()
-                )
-
-                OutlinedTextField(
-                    value = endTime,
-                    onValueChange = onEndTimeChanged,
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    shape = RoundedCornerShape(14.dp),
-                    label = { Text("End time") },
-                    placeholder = { Text("2026-03-27T08:30:00Z") },
-                    colors = timesmithSelectionFieldColors()
-                )
-            }
-        }
     }
 }
 
@@ -392,39 +1173,6 @@ private fun SaveSection(
 }
 
 @Composable
-private fun InfoRow(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    value: String
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
-        verticalAlignment = Alignment.Top
-    ) {
-        CallInfoIcon(
-            icon = icon,
-            contentDescription = label
-        )
-
-        Column(
-            modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            Text(
-                text = value,
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
-    }
-}
-
-@Composable
 private fun CallInfoIcon(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     contentDescription: String?
@@ -441,6 +1189,156 @@ private fun CallInfoIcon(
             contentDescription = contentDescription,
             modifier = Modifier.size(18.dp)
         )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComposeTimePickerDialog(
+    title: String,
+    initialInstant: Instant,
+    onDismiss: () -> Unit,
+    onConfirm: (hour: Int, minute: Int) -> Unit
+) {
+    val zoneId = ZoneId.systemDefault()
+    val localTime = remember(initialInstant) {
+        initialInstant.atZone(zoneId).toLocalTime()
+    }
+
+    val pickerColorScheme = MaterialTheme.colorScheme.copy(
+        primary = MaterialTheme.colorScheme.onSurface,
+        onPrimary = MaterialTheme.colorScheme.surface,
+        secondary = MaterialTheme.colorScheme.onSurfaceVariant,
+        tertiary = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    val state = rememberTimePickerState(
+        initialHour = localTime.hour,
+        initialMinute = localTime.minute,
+        is24Hour = true
+    )
+
+    MaterialTheme(colorScheme = pickerColorScheme) {
+        AlertDialog(
+            onDismissRequest = onDismiss,
+            title = { Text(title) },
+            text = {
+                TimeInput(
+                    state = state,
+                    colors = TimePickerDefaults.colors()
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        onConfirm(state.hour, state.minute)
+                    },
+                    colors = TextButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismiss,
+                    colors = TextButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Text("Cancel")
+                }
+            },
+            containerColor = MaterialTheme.colorScheme.surface,
+            titleContentColor = MaterialTheme.colorScheme.onSurface,
+            textContentColor = MaterialTheme.colorScheme.onSurface
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ComposeDatePickerDialog(
+    title: String,
+    initialInstant: Instant,
+    onDismiss: () -> Unit,
+    onConfirm: (year: Int, month: Int, dayOfMonth: Int) -> Unit
+) {
+    val zoneId = ZoneId.systemDefault()
+    val localDate = remember(initialInstant) {
+        initialInstant.atZone(zoneId).toLocalDate()
+    }
+
+    val pickerColorScheme = MaterialTheme.colorScheme.copy(
+        primary = MaterialTheme.colorScheme.onSurface,
+        onPrimary = MaterialTheme.colorScheme.surface,
+        secondary = MaterialTheme.colorScheme.onSurfaceVariant,
+        tertiary = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    val initialMillis = remember(localDate) {
+        localDate
+            .atStartOfDay(zoneId)
+            .toInstant()
+            .toEpochMilli()
+    }
+
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initialMillis
+    )
+
+    MaterialTheme(colorScheme = pickerColorScheme) {
+        DatePickerDialog(
+            onDismissRequest = onDismiss,
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        val selectedMillis = state.selectedDateMillis ?: initialMillis
+                        val selectedDate = Instant.ofEpochMilli(selectedMillis)
+                            .atZone(zoneId)
+                            .toLocalDate()
+
+                        onConfirm(
+                            selectedDate.year,
+                            selectedDate.monthValue,
+                            selectedDate.dayOfMonth
+                        )
+                    },
+                    colors = TextButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurface
+                    )
+                ) {
+                    Text("OK")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = onDismiss,
+                    colors = TextButtonDefaults.textButtonColors(
+                        contentColor = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) {
+                    Text("Cancel")
+                }
+            }
+        ) {
+            Column(
+                modifier = Modifier.padding(top = 8.dp)
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleLarge,
+                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 8.dp)
+                )
+
+                DatePicker(
+                    state = state,
+                    showModeToggle = false,
+                    colors = DatePickerDefaults.colors()
+                )
+            }
+        }
     }
 }
 
@@ -479,34 +1377,65 @@ private fun ErrorState(
     }
 }
 
-private fun formatDurationLabel(
+private fun calculateDurationSeconds(
     startTime: String,
     endTime: String
-): String {
-    val start = parseInstant(startTime) ?: return "00:00:00"
-    val end = parseInstant(endTime) ?: return "00:00:00"
-    val seconds = Duration.between(start, end).seconds.coerceAtLeast(0L)
-    val hours = seconds / 3600
-    val minutes = (seconds % 3600) / 60
-    val remainingSeconds = seconds % 60
-    return "%02d:%02d:%02d".format(hours, minutes, remainingSeconds)
+): Long {
+    val start = parseInstant(startTime) ?: return 0L
+    val end = parseInstant(endTime) ?: return 0L
+    return Duration.between(start, end).seconds.coerceAtLeast(0L)
 }
 
-private fun formatTimeRange(
+private fun calculateEndTimeFromDuration(
     startTime: String,
-    endTime: String
-): String {
+    durationSeconds: Long
+): String? {
+    val start = parseInstant(startTime) ?: return null
+    return start.plusSeconds(durationSeconds.coerceAtLeast(0L)).toString()
+}
+
+private fun updateInstantLocalTime(
+    original: String,
+    hour: Int,
+    minute: Int
+): String? {
+    val instant = parseInstant(original) ?: return null
+    val zoneId = ZoneId.systemDefault()
+
+    return instant.atZone(zoneId)
+        .withHour(hour)
+        .withMinute(minute)
+        .withSecond(0)
+        .withNano(0)
+        .toInstant()
+        .toString()
+}
+
+private fun updateInstantLocalDate(
+    original: String,
+    year: Int,
+    month: Int,
+    dayOfMonth: Int
+): String? {
+    val instant = parseInstant(original) ?: return null
+    val zoneId = ZoneId.systemDefault()
+    val zoned = instant.atZone(zoneId)
+    val updatedDate = LocalDate.of(year, month, dayOfMonth)
+
+    return ZonedDateTime.of(
+        updatedDate,
+        LocalTime.of(zoned.hour, zoned.minute, zoned.second),
+        zoneId
+    ).withNano(0).toInstant().toString()
+}
+
+private fun formatClockLabel(value: String): String {
     val zoneId = ZoneId.systemDefault()
     val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
-
-    val start = parseInstant(startTime)?.atZone(zoneId)?.format(formatter) ?: "—"
-    val end = parseInstant(endTime)?.atZone(zoneId)?.format(formatter) ?: "—"
-    return "$start – $end"
+    return parseInstant(value)?.atZone(zoneId)?.format(formatter) ?: "—"
 }
 
-private fun formatDateLabel(
-    startTime: String
-): String {
+private fun formatDateLabel(startTime: String): String {
     val zoneId = ZoneId.systemDefault()
     val formatter = DateTimeFormatter.ofPattern("EEEE, d MMMM yyyy", Locale.getDefault())
     return parseInstant(startTime)?.atZone(zoneId)?.format(formatter) ?: "Unknown date"
@@ -514,4 +1443,20 @@ private fun formatDateLabel(
 
 private fun parseInstant(value: String): Instant? {
     return runCatching { Instant.parse(value) }.getOrNull()
+}
+
+private fun secondsToHms(totalSeconds: Long): DurationHms {
+    val safe = totalSeconds.coerceAtLeast(0L)
+    return DurationHms(
+        hours = (safe / 3600).toInt().coerceAtMost(99),
+        minutes = ((safe % 3600) / 60).toInt(),
+        seconds = (safe % 60).toInt()
+    )
+}
+
+private fun hmsToSeconds(value: DurationHms): Long {
+    val hours = value.hours.coerceIn(0, 99)
+    val minutes = value.minutes.coerceIn(0, 59)
+    val seconds = value.seconds.coerceIn(0, 59)
+    return hours * 3600L + minutes * 60L + seconds
 }

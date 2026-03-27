@@ -189,6 +189,18 @@ fun AppNav() {
                         },
                         onOpenEntry = { entryId ->
                             navController.navigate(Route.TimeEntryEdit.create(entryId))
+                        },
+                        onOpenGroupEdit = { primaryEntryId, entryIds, groupTitle, groupStartTime, groupEndTime, groupDurationSeconds ->
+                            navController.navigate(
+                                Route.TimeEntryEdit.createGroup(
+                                    primaryEntryId = primaryEntryId,
+                                    entryIds = entryIds,
+                                    groupTitle = groupTitle,
+                                    groupStartTime = groupStartTime,
+                                    groupEndTime = groupEndTime,
+                                    groupDurationSeconds = groupDurationSeconds
+                                )
+                            )
                         }
                     )
                 } else {
@@ -211,14 +223,34 @@ fun AppNav() {
                 arguments = listOf(
                     navArgument(Route.TimeEntryEdit.ARG_ENTRY_ID) {
                         type = NavType.StringType
+                    },
+                    navArgument(Route.TimeEntryEdit.ARG_MODE) {
+                        type = NavType.StringType
+                        defaultValue = Route.TimeEntryEdit.MODE_SINGLE
+                    },
+                    navArgument(Route.TimeEntryEdit.ARG_ENTRY_IDS) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument(Route.TimeEntryEdit.ARG_GROUP_TITLE) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument(Route.TimeEntryEdit.ARG_GROUP_START_TIME) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument(Route.TimeEntryEdit.ARG_GROUP_END_TIME) {
+                        type = NavType.StringType
+                        defaultValue = ""
+                    },
+                    navArgument(Route.TimeEntryEdit.ARG_GROUP_DURATION_SECONDS) {
+                        type = NavType.LongType
+                        defaultValue = 0L
                     }
                 )
-            ) { entry ->
-                val entryId =
-                    entry.arguments?.getString(Route.TimeEntryEdit.ARG_ENTRY_ID).orEmpty()
-
+            ) {
                 TimeEntryEditRoute(
-                    entryId = entryId,
                     onBackClick = { navController.popBackStack() },
                     onSaved = { navController.popBackStack() }
                 )

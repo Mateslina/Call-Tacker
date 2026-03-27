@@ -8,6 +8,7 @@ import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import cz.cvut.fit.calltracker.features.timetracking.CallTimeEntryMappingUpdater
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
@@ -148,8 +149,11 @@ class TimeEntryEditViewModel @Inject constructor(
 
     fun onTagToggled(tagId: String) {
         _uiState.update { state ->
-            val updated = state.selectedTagIds.toMutableSet()
+            if (tagId == state.requiredTagId) {
+                return@update state
+            }
 
+            val updated = state.selectedTagIds.toMutableSet()
             if (updated.contains(tagId)) {
                 updated.remove(tagId)
             } else {
@@ -162,7 +166,6 @@ class TimeEntryEditViewModel @Inject constructor(
             )
         }
     }
-
     fun onSaveClick(onSaved: () -> Unit) {
         val state = _uiState.value
 
@@ -258,12 +261,17 @@ class TimeEntryEditViewModel @Inject constructor(
         ) { entry, projects, tags ->
             Triple(entry, projects, tags)
         }.onEach { (entry, projects, tags) ->
+            val requiredTag = tags.firstOrNull {
+                it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+            }
+
             if (entry == null) {
                 _uiState.update { current ->
                     current.copy(
                         isLoading = false,
                         projects = projects,
-                        tags = tags
+                        tags = tags,
+                        requiredTagId = requiredTag?.id
                     )
                 }
                 return@onEach
@@ -271,6 +279,16 @@ class TimeEntryEditViewModel @Inject constructor(
 
             if (!hasHydratedForm) {
                 hasHydratedForm = true
+
+                val selectedTagIds = entry.safeTagIds
+                    .filter { id -> tags.any { it.id == id } }
+                    .toMutableSet()
+                    .apply {
+                        if (requiredTag != null && entry.safeTagIds.contains(requiredTag.id)) {
+                            add(requiredTag.id)
+                        }
+                    }
+
                 _uiState.value = TimeEntryEditUiState(
                     isLoading = false,
                     isOffline = _uiState.value.isOffline,
@@ -282,24 +300,30 @@ class TimeEntryEditViewModel @Inject constructor(
                     selectedProjectId = entry.projectId?.takeIf { id ->
                         projects.any { it.id == id }
                     },
-                    selectedTagIds = entry.safeTagIds.filter { id ->
-                        tags.any { it.id == id }
-                    }.toSet(),
+                    selectedTagIds = selectedTagIds,
                     projects = projects,
-                    tags = tags
+                    tags = tags,
+                    requiredTagId = requiredTag?.id
                 )
             } else {
                 _uiState.update { current ->
+                    val validatedSelectedTagIds = current.selectedTagIds
+                        .filter { selectedId -> tags.any { it.id == selectedId } }
+                        .toMutableSet()
+
+                    if (requiredTag != null && validatedSelectedTagIds.contains(requiredTag.id)) {
+                        validatedSelectedTagIds.add(requiredTag.id)
+                    }
+
                     current.copy(
                         isLoading = false,
                         projects = projects,
                         tags = tags,
+                        requiredTagId = requiredTag?.id,
                         selectedProjectId = current.selectedProjectId?.takeIf { selectedId ->
                             projects.any { it.id == selectedId }
                         },
-                        selectedTagIds = current.selectedTagIds.filter { selectedId ->
-                            tags.any { it.id == selectedId }
-                        }.toSet()
+                        selectedTagIds = validatedSelectedTagIds
                     )
                 }
             }
