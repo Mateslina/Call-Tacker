@@ -4,9 +4,7 @@ import TimeTrackingSettingsUiState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -15,26 +13,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExposedDropdownMenuBox
-import androidx.compose.material3.ExposedDropdownMenuDefaults
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -42,20 +32,12 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.hilt.navigation.compose.hiltViewModel
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
-import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
-import cz.cvut.fit.calltracker.core.ui.TimesmithOfflineBanner
+import cz.cvut.fit.calltracker.core.ui.components.ProjectSection
+import cz.cvut.fit.calltracker.core.ui.components.TagsSection
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -132,20 +114,14 @@ fun TimeTrackingSettingsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Text("Výchozí projekt")
                                     Text(
-                                        text = "Výchozí projekt",
-                                        style = MaterialTheme.typography.titleMedium
+                                        "Použije se pro hovory, u kterých ještě neexistuje mapování čísla."
                                     )
 
-                                    Text(
-                                        text = "Použije se pro hovory, u kterých ještě neexistuje mapování čísla.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-
-                                    ProjectDropdown(
-                                        projects = state.projects,
+                                    ProjectSection(
                                         selectedProjectId = state.selectedProjectId,
+                                        projects = state.projects,
                                         onProjectSelected = onProjectSelected
                                     )
                                 }
@@ -160,27 +136,17 @@ fun TimeTrackingSettingsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    Text("Výchozí tagy")
                                     Text(
-                                        text = "Výchozí tagy",
-                                        style = MaterialTheme.typography.titleMedium
-                                    )
-
-                                    Text(
-                                        text = "Tagy se přidají k hovoru, pokud číslo ještě není spárované s konkrétním projektem a tagy.",
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        "Tagy se přidají k hovoru, pokud číslo ještě není spárované s konkrétním projektem a tagy."
                                     )
 
                                     if (state.tags.isEmpty()) {
-                                        Text(
-                                            text = "Žádné tagy nejsou k dispozici.",
-                                            style = MaterialTheme.typography.bodyMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
+                                        Text("Žádné tagy nejsou k dispozici.")
                                     } else {
-                                        TagChips(
-                                            tags = state.tags,
+                                        TagsSection(
                                             selectedTagIds = state.selectedTagIds,
+                                            tags = state.tags,
                                             onTagToggled = onTagToggled
                                         )
                                     }
@@ -260,7 +226,9 @@ fun TimeTrackingSettingsScreen(
                                                         imageVector = Icons.Default.Check,
                                                         contentDescription = null
                                                     )
-                                                    Spacer(modifier = Modifier.size(8.dp))
+                                                    androidx.compose.foundation.layout.Spacer(
+                                                        modifier = Modifier.size(8.dp)
+                                                    )
                                                     Text("Uložit")
                                                 }
                                             }
@@ -275,88 +243,3 @@ fun TimeTrackingSettingsScreen(
         }
     }
 }
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun ProjectDropdown(
-    projects: List<TimesmithProject>,
-    selectedProjectId: String?,
-    onProjectSelected: (String?) -> Unit
-) {
-    var expanded by remember { mutableStateOf(false) }
-
-    val selectedName = projects.firstOrNull { it.id == selectedProjectId }?.name ?: "Bez projektu"
-
-    ExposedDropdownMenuBox(
-        expanded = expanded,
-        onExpandedChange = { expanded = !expanded }
-    ) {
-        OutlinedTextField(
-            value = selectedName,
-            onValueChange = {},
-            readOnly = true,
-            modifier = Modifier
-                .menuAnchor()
-                .fillMaxWidth(),
-            label = { Text("Projekt") },
-            trailingIcon = {
-                ExposedDropdownMenuDefaults.TrailingIcon(expanded = expanded)
-            }
-        )
-
-        DropdownMenu(
-            expanded = expanded,
-            onDismissRequest = { expanded = false }
-        ) {
-            DropdownMenuItem(
-                text = { Text("Bez projektu") },
-                onClick = {
-                    onProjectSelected(null)
-                    expanded = false
-                }
-            )
-
-            projects.forEach { project ->
-                DropdownMenuItem(
-                    text = {
-                        Text(
-                            text = project.name,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    },
-                    onClick = {
-                        onProjectSelected(project.id)
-                        expanded = false
-                    }
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun TagChips(
-    tags: List<TimesmithTag>,
-    selectedTagIds: Set<String>,
-    onTagToggled: (String) -> Unit
-) {
-    FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(8.dp)
-    ) {
-        tags.forEach { tag ->
-            FilterChip(
-                selected = selectedTagIds.contains(tag.id),
-                onClick = { onTagToggled(tag.id) },
-                label = {
-                    Text(
-                        text = tag.name,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            )
-        }
-    }
-}
-

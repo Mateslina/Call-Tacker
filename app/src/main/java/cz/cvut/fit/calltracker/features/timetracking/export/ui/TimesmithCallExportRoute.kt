@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthViewModel
+import cz.cvut.fit.calltracker.features.timetracking.auth.presentation.TimesmithAuthViewModel
 
 @Composable
 fun TimesmithCallExportRoute(

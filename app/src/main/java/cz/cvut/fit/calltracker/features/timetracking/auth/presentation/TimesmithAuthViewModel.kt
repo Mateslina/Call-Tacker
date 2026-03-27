@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.auth.ui
+package cz.cvut.fit.calltracker.features.timetracking.auth.presentation
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -8,6 +8,7 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -142,7 +143,7 @@ class TimesmithAuthViewModel @Inject constructor(
                 syncExportedCallsInBackground()
             }.onFailure { throwable ->
                 when (throwable) {
-                    is java.io.IOException -> {
+                    is IOException -> {
                         _uiState.update {
                             it.copy(
                                 isLoading = false,
@@ -153,7 +154,7 @@ class TimesmithAuthViewModel @Inject constructor(
                         }
                     }
 
-                    is retrofit2.HttpException -> {
+                    is HttpException -> {
                         if (throwable.code() == 401 || throwable.code() == 403) {
                             repository.logout()
                             _uiState.update {
@@ -191,7 +192,7 @@ class TimesmithAuthViewModel @Inject constructor(
     }
 
     private suspend fun warmUpTimesmithCache(force: Boolean) {
-        kotlinx.coroutines.coroutineScope {
+        coroutineScope {
             val projectsJob = async {
                 repository.refreshProjects(force = force)
             }

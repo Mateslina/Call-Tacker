@@ -31,8 +31,8 @@ import cz.cvut.fit.calltracker.core.onboarding.OnboardingViewModel
 import cz.cvut.fit.calltracker.core.permissions.ui.rememberPermissionRequestHandler
 import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthRoute
-import cz.cvut.fit.calltracker.features.timetracking.entries.ui.TimeEntriesRoute
-import cz.cvut.fit.calltracker.features.timetracking.entries.ui.TimeEntryEditRoute
+import cz.cvut.fit.calltracker.features.timetracking.list.ui.TimeEntriesRoute
+import cz.cvut.fit.calltracker.features.timetracking.detail.ui.TimeEntryEditRoute
 import cz.cvut.fit.calltracker.features.timetracking.export.ui.TimesmithCallExportRoute
 import cz.cvut.fit.calltracker.features.timetracking.settings.ui.TimeTrackingSettingsRoute
 import dagger.hilt.android.EntryPointAccessors
@@ -73,8 +73,8 @@ fun AppNav() {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onboardingViewModel.refresh()
-                timeTrackingEntryPoint.callMonitorInitializer().init()
-                timeTrackingEntryPoint.callTimeTrackingInitializer().init()
+                timeTrackingEntryPoint.callMonitorStartup().init()
+                timeTrackingEntryPoint.timeTrackingStartup().init()
             }
         }
 
@@ -87,8 +87,8 @@ fun AppNav() {
 
     LaunchedEffect(onboardingState.showOnboarding) {
         if (!onboardingState.showOnboarding) {
-            timeTrackingEntryPoint.callMonitorInitializer().init()
-            timeTrackingEntryPoint.callTimeTrackingInitializer().init()
+            timeTrackingEntryPoint.callMonitorStartup().init()
+            timeTrackingEntryPoint.timeTrackingStartup().init()
         }
     }
 
@@ -100,8 +100,8 @@ fun AppNav() {
                     is OnboardingAction.RequestPermission -> {
                         requester.request(action.permission) {
                             refreshPermissionDependentState()
-                            timeTrackingEntryPoint.callMonitorInitializer().init()
-                            timeTrackingEntryPoint.callTimeTrackingInitializer().init()
+                            timeTrackingEntryPoint.callMonitorStartup().init()
+                            timeTrackingEntryPoint.timeTrackingStartup().init()
                         }
                     }
 

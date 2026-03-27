@@ -1,8 +1,8 @@
 package cz.cvut.fit.calltracker
 
 import android.app.Application
-import cz.cvut.fit.calltracker.features.timetracking.CallTimeTrackingInitializer
-import cz.cvut.fit.calltracker.features.timetracking.callmonitor.CallMonitorInitializer
+import cz.cvut.fit.calltracker.startup.CallMonitorStartup
+import cz.cvut.fit.calltracker.startup.TimeTrackingStartup
 import dagger.hilt.android.HiltAndroidApp
 import jakarta.inject.Inject
 
@@ -10,15 +10,15 @@ import jakarta.inject.Inject
 class CallTrackerApp : Application() {
 
     @Inject
-    lateinit var callMonitorInitializer: CallMonitorInitializer
+    lateinit var callMonitorStartup: CallMonitorStartup
 
     @Inject
-    lateinit var callTimeTrackingInitializer: CallTimeTrackingInitializer
+    lateinit var timeTrackingStartup: TimeTrackingStartup
 
     override fun onCreate() {
         super.onCreate()
 
-        callMonitorInitializer.init()
-        callTimeTrackingInitializer.init()
+        callMonitorStartup.init()
+        timeTrackingStartup.init()
     }
 }

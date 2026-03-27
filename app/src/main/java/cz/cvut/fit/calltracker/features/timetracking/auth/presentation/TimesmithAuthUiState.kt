@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.auth.ui
+package cz.cvut.fit.calltracker.features.timetracking.auth.presentation
 
 sealed interface TimesmithAuthError {
     val message: String

@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.entries.ui
+package cz.cvut.fit.calltracker.features.timetracking.list.ui
 
 import android.graphics.Color.parseColor
 import androidx.compose.foundation.BorderStroke
@@ -61,8 +61,6 @@ import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.focus.FocusRequester
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -81,8 +79,9 @@ import cz.cvut.fit.calltracker.R
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
-import cz.cvut.fit.calltracker.core.ui.TimesmithOfflineBanner
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
 import cz.cvut.fit.calltracker.core.ui.theme.JetBrainsMono
+import cz.cvut.fit.calltracker.features.timetracking.list.presentation.TimeEntriesUiState
 import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import java.text.Normalizer
 import java.time.Instant

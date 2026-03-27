@@ -1,10 +1,11 @@
-package cz.cvut.fit.calltracker.features.timetracking.callmonitor
+package cz.cvut.fit.calltracker.startup
 
+import cz.cvut.fit.calltracker.features.timetracking.callmonitor.CallMonitor
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
-class CallMonitorInitializer @Inject constructor(
+class CallMonitorStartup @Inject constructor(
     private val callMonitor: CallMonitor
 ) {
 

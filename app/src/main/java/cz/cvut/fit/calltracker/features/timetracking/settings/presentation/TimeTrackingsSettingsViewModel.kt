@@ -1,10 +1,12 @@
-package cz.cvut.fit.calltracker.features.timetracking.settings.ui
+package cz.cvut.fit.calltracker.features.timetracking.settings.presentation
 
 import TimeTrackingSettingsUiState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
+import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -214,8 +216,8 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     }
 
     private data class SettingsLoadResult(
-        val projects: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject>,
-        val tags: List<cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag>,
+        val projects: List<TimesmithProject>,
+        val tags: List<TimesmithTag>,
         val selectedProjectId: String?,
         val selectedTagIds: Set<String>,
         val billable: Boolean,
