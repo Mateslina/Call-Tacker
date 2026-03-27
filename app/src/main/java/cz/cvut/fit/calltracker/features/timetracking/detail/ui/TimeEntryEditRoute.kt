@@ -43,6 +43,9 @@ fun TimeEntryEditRoute(
         onBillableChanged = viewModel::onBillableChanged,
         onSaveClick = {
             viewModel.onSaveClick(onSaved = onSaved)
+        },
+        onDeleteClick = {
+            viewModel.onDeleteClick(onDeleted = onSaved)
         }
     )
 }

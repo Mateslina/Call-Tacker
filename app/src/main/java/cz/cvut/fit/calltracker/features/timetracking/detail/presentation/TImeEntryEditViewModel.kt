@@ -242,6 +242,14 @@ class TimeEntryEditViewModel @Inject constructor(
         }
     }
 
+    fun onDeleteClick(onDeleted: () -> Unit) {
+        if (_uiState.value.isGroupEdit) {
+            deleteGroupEntries(onDeleted)
+        } else {
+            deleteSingleEntry(onDeleted)
+        }
+    }
+
     fun onErrorMessageShown() {
         _uiState.update { it.copy(errorMessage = null) }
     }
@@ -531,6 +539,76 @@ class TimeEntryEditViewModel @Inject constructor(
         }
     }
 
+    private fun deleteSingleEntry(onDeleted: () -> Unit) {
+        val state = _uiState.value
+        if (state.entryId.isBlank()) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSaving = true,
+                    errorMessage = null,
+                    savedMessage = null
+                )
+            }
+
+            runCatching {
+                timesmithRepository.deleteTimeEntry(state.entryId)
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        savedMessage = "Time entry deleted."
+                    )
+                }
+                onDeleted()
+            }.onFailure { throwable ->
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = mapDeleteErrorMessage(throwable)
+                    )
+                }
+            }
+        }
+    }
+
+    private fun deleteGroupEntries(onDeleted: () -> Unit) {
+        val entryIds = _uiState.value.groupEntryIds.distinct()
+        if (entryIds.isEmpty()) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isSaving = true,
+                    errorMessage = null,
+                    savedMessage = null
+                )
+            }
+
+            runCatching {
+                entryIds.forEach { entryId ->
+                    timesmithRepository.deleteTimeEntry(entryId)
+                }
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        savedMessage = "Tracked call group deleted."
+                    )
+                }
+                onDeleted()
+            }.onFailure { throwable ->
+                _uiState.update {
+                    it.copy(
+                        isSaving = false,
+                        errorMessage = mapDeleteErrorMessage(throwable)
+                    )
+                }
+            }
+        }
+    }
+
     private suspend fun getEntriesForGroup(entryIds: List<String>): List<TimesmithTimeEntry> {
         return entryIds.mapNotNull { id ->
             timesmithRepository.getCachedTrackedTimeEntry(id)
@@ -563,6 +641,20 @@ class TimeEntryEditViewModel @Inject constructor(
                 }
             }
             else -> throwable.message ?: "Failed to save time entry."
+        }
+    }
+
+    private fun mapDeleteErrorMessage(throwable: Throwable): String {
+        return when (throwable) {
+            is IOException -> "No internet connection. Time entry was not deleted."
+            is HttpException -> {
+                if (throwable.code() in 500..599) {
+                    "Timesmith is temporarily unavailable."
+                } else {
+                    "Failed to delete time entry."
+                }
+            }
+            else -> throwable.message ?: "Failed to delete time entry."
         }
     }
 

@@ -50,6 +50,29 @@ class ExportedCallsStore @Inject constructor(
             .toSet()
     }
 
+    fun unmarkExported(callLogId: String) {
+        if (callLogId.isBlank()) return
+        prefs.edit()
+            .remove(exportKey(callLogId))
+            .apply()
+    }
+
+    fun unmarkExportedByTimeEntryIds(timeEntryIds: Collection<String>) {
+        val ids = timeEntryIds
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        if (ids.isEmpty()) return
+
+        val editor = prefs.edit()
+        prefs.all.forEach { (key, value) ->
+            if (key.startsWith(KEY_PREFIX) && value is String && value in ids) {
+                editor.remove(key)
+            }
+        }
+        editor.apply()
+    }
+
     private fun exportKey(callLogId: String): String = "$KEY_PREFIX$callLogId"
 
     private companion object {

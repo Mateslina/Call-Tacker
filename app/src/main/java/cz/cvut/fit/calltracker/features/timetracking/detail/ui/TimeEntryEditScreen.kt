@@ -29,6 +29,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Schedule
@@ -137,7 +138,8 @@ fun TimeEntryEditScreen(
     onProjectSelected: (String?) -> Unit,
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
-    onSaveClick: () -> Unit
+    onSaveClick: () -> Unit,
+    onDeleteClick: () -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
 
@@ -151,6 +153,7 @@ fun TimeEntryEditScreen(
     var showStartTimePicker by rememberSaveable { mutableStateOf(false) }
     var showEndTimePicker by rememberSaveable { mutableStateOf(false) }
     var showDatePicker by rememberSaveable { mutableStateOf(false) }
+    var showDeleteDialog by rememberSaveable { mutableStateOf(false) }
 
     val startInstant = remember(state.startTime) { parseInstant(state.startTime) }
     val endInstant = remember(state.endTime) { parseInstant(state.endTime) }
@@ -208,6 +211,19 @@ fun TimeEntryEditScreen(
                 )?.let(onEndTimeChanged)
 
                 showDatePicker = false
+            }
+        )
+    }
+
+    if (showDeleteDialog) {
+        DeleteTimeEntryDialog(
+            isGroupEdit = state.isGroupEdit,
+            groupItemCount = state.groupItemCount,
+            isDeleting = state.isSaving,
+            onDismiss = { showDeleteDialog = false },
+            onConfirmDelete = {
+                showDeleteDialog = false
+                onDeleteClick()
             }
         )
     }
@@ -299,7 +315,9 @@ fun TimeEntryEditScreen(
                                 { showDatePicker = true }
                             } else {
                                 null
-                            }
+                            },
+                            onDeleteClick = { showDeleteDialog = true },
+                            deleteEnabled = !state.isSaving
                         )
 
                         BillableSection(
@@ -349,7 +367,9 @@ private fun EntryMainInfoCard(
     onDurationChanged: (Long) -> Unit,
     onEditStartClick: (() -> Unit)?,
     onEditEndClick: (() -> Unit)?,
-    onEditDateClick: (() -> Unit)?
+    onEditDateClick: (() -> Unit)?,
+    onDeleteClick: () -> Unit,
+    deleteEnabled: Boolean
 ) {
     var editSession by rememberSaveable { mutableIntStateOf(0) }
 
@@ -357,83 +377,177 @@ private fun EntryMainInfoCard(
         editSession++
     }
 
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp)
+    Box(
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ElevatedCard(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(18.dp)
         ) {
-            if (canEditMainFields) {
-                InlineEditableTitle(
-                    value = title,
-                    editSession = editSession,
-                    onStartEditing = { closeInlineEditors() },
-                    onValueChange = {
-                        onDescriptionChanged(
-                            it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
-                        )
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                if (canEditMainFields) {
+                    InlineEditableTitle(
+                        value = title,
+                        editSession = editSession,
+                        onStartEditing = { closeInlineEditors() },
+                        onValueChange = {
+                            onDescriptionChanged(
+                                it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
+                            )
+                        }
+                    )
+
+                    InlineEditableDuration(
+                        durationSeconds = durationSeconds,
+                        editSession = editSession,
+                        onStartEditing = { closeInlineEditors() },
+                        onApply = onDurationChanged
+                    )
+                } else {
+                    StaticTitleRow(
+                        value = title,
+                        supportingText = if (itemCount > 1) "$itemCount tracked calls" else null
+                    )
+
+                    StaticDurationRow(
+                        durationSeconds = durationSeconds
+                    )
+                }
+
+                HorizontalDivider()
+
+                PickerInfoRow(
+                    icon = Icons.Default.Schedule,
+                    label = if (canEditMainFields) "Start time" else "First start",
+                    value = formatClockLabel(startTime),
+                    onEditClick = onEditStartClick?.let {
+                        {
+                            closeInlineEditors()
+                            it()
+                        }
                     }
                 )
 
-                InlineEditableDuration(
-                    durationSeconds = durationSeconds,
-                    editSession = editSession,
-                    onStartEditing = { closeInlineEditors() },
-                    onApply = onDurationChanged
-                )
-            } else {
-                StaticTitleRow(
-                    value = title,
-                    supportingText = if (itemCount > 1) "$itemCount tracked calls" else null
+                PickerInfoRow(
+                    icon = Icons.Default.AccessTime,
+                    label = if (canEditMainFields) "End time" else "Last end",
+                    value = formatClockLabel(endTime),
+                    onEditClick = onEditEndClick?.let {
+                        {
+                            closeInlineEditors()
+                            it()
+                        }
+                    }
                 )
 
-                StaticDurationRow(
-                    durationSeconds = durationSeconds
+                PickerInfoRow(
+                    icon = Icons.Default.CalendarToday,
+                    label = "Date",
+                    value = formatDateLabel(startTime),
+                    onEditClick = onEditDateClick?.let {
+                        {
+                            closeInlineEditors()
+                            it()
+                        }
+                    }
                 )
             }
-
-            HorizontalDivider()
-
-            PickerInfoRow(
-                icon = Icons.Default.Schedule,
-                label = if (canEditMainFields) "Start time" else "First start",
-                value = formatClockLabel(startTime),
-                onEditClick = onEditStartClick?.let {
-                    {
-                        closeInlineEditors()
-                        it()
-                    }
-                }
-            )
-
-            PickerInfoRow(
-                icon = Icons.Default.AccessTime,
-                label = if (canEditMainFields) "End time" else "Last end",
-                value = formatClockLabel(endTime),
-                onEditClick = onEditEndClick?.let {
-                    {
-                        closeInlineEditors()
-                        it()
-                    }
-                }
-            )
-
-            PickerInfoRow(
-                icon = Icons.Default.CalendarToday,
-                label = "Date",
-                value = formatDateLabel(startTime),
-                onEditClick = onEditDateClick?.let {
-                    {
-                        closeInlineEditors()
-                        it()
-                    }
-                }
-            )
         }
+
+        DeleteEntryButton(
+            enabled = deleteEnabled,
+            onClick = {
+                closeInlineEditors()
+                onDeleteClick()
+            },
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 14.dp, end = 14.dp)
+        )
+    }
+}
+
+@Composable
+private fun DeleteTimeEntryDialog(
+    isGroupEdit: Boolean,
+    groupItemCount: Int,
+    isDeleting: Boolean,
+    onDismiss: () -> Unit,
+    onConfirmDelete: () -> Unit
+) {
+    val title = if (isGroupEdit) {
+        "Delete tracked call group?"
+    } else {
+        "Delete time entry?"
+    }
+
+    val message = if (isGroupEdit) {
+        "This will permanently remove ${groupItemCount.coerceAtLeast(1)} time entries from Timesmith."
+    } else {
+        "This will permanently remove this time entry from Timesmith."
+    }
+
+    AlertDialog(
+        onDismissRequest = {
+            if (!isDeleting) {
+                onDismiss()
+            }
+        },
+        title = { Text(title) },
+        text = { Text(message) },
+        confirmButton = {
+            Button(
+                onClick = onConfirmDelete,
+                enabled = !isDeleting,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = MaterialTheme.colorScheme.error,
+                    contentColor = MaterialTheme.colorScheme.onError
+                )
+            ) {
+                Text(if (isDeleting) "Deleting..." else "Delete")
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(
+                onClick = onDismiss,
+                enabled = !isDeleting
+            ) {
+                Text("Cancel")
+            }
+        }
+    )
+}
+
+@Composable
+private fun DeleteEntryButton(
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Box(
+        modifier = modifier
+            .clip(RoundedCornerShape(14.dp))
+            .background(
+                if (enabled) {
+                    MaterialTheme.colorScheme.error
+                } else {
+                    MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
+                }
+            )
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(10.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = Icons.Default.Delete,
+            contentDescription = "Delete time entry",
+            tint = MaterialTheme.colorScheme.onError
+        )
     }
 }
 

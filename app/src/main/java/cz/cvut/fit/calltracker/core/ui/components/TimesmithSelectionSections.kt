@@ -12,11 +12,14 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.BusinessCenter
@@ -47,6 +50,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+
+private val TimesmithExpandedSectionMaxHeight = 320.dp
 
 @Composable
 fun TimesmithSectionTitle(
@@ -119,29 +124,33 @@ fun TimesmithProjectSelectionSection(
                         colors = timesmithSelectionFieldColors()
                     )
 
-                    TimesmithProjectListRow(
-                        name = noProjectLabel,
-                        description = null,
-                        color = null,
-                        selected = selectedProjectId == null,
-                        showEmptyCircle = true,
-                        onClick = {
-                            onProjectSelected(null)
-                            expanded = false
-                            searchQuery = ""
-                        }
-                    )
-
-                    if (filteredProjects.isEmpty()) {
-                        Text(
-                            text = emptyMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = TimesmithExpandedSectionMaxHeight)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        TimesmithProjectListRow(
+                            name = noProjectLabel,
+                            description = null,
+                            color = null,
+                            selected = selectedProjectId == null,
+                            showEmptyCircle = true,
+                            onClick = {
+                                onProjectSelected(null)
+                                expanded = false
+                                searchQuery = ""
+                            }
                         )
-                    } else {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
+
+                        if (filteredProjects.isEmpty()) {
+                            Text(
+                                text = emptyMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
                             filteredProjects.forEach { project ->
                                 TimesmithProjectListRow(
                                     name = project.name,
@@ -183,11 +192,10 @@ fun TimesmithTagSelectionSection(
     val requiredTag = tags.firstOrNull { it.id == requiredTagId }
     val selectedOptionalTags = tags.filter { it.id in selectedTagIds && it.id != requiredTagId }
 
-    val filteredAvailableTags = remember(tags, selectedTagIds, requiredTagId, searchQuery) {
+    val filteredTags = remember(tags, requiredTagId, searchQuery) {
         val trimmed = searchQuery.trim()
         tags.filter { tag ->
             tag.id != requiredTagId &&
-                    tag.id !in selectedTagIds &&
                     (trimmed.isBlank() || tag.name.contains(trimmed, ignoreCase = true))
         }
     }
@@ -266,24 +274,26 @@ fun TimesmithTagSelectionSection(
                         colors = timesmithSelectionFieldColors()
                     )
 
-                    if (filteredAvailableTags.isEmpty()) {
-                        Text(
-                            text = emptyMessage,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    } else {
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            filteredAvailableTags.forEach { tag ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = TimesmithExpandedSectionMaxHeight)
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (filteredTags.isEmpty()) {
+                            Text(
+                                text = emptyMessage,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        } else {
+                            filteredTags.forEach { tag ->
                                 TimesmithTagListRow(
                                     tag = tag,
-                                    selected = false,
+                                    selected = tag.id in selectedTagIds,
                                     onClick = {
                                         onTagToggled(tag.id)
-                                        searchQuery = ""
-                                        expanded = false
                                     }
                                 )
                             }

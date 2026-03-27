@@ -13,6 +13,7 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTokenResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import retrofit2.Response
 import retrofit2.http.Body
+import retrofit2.http.DELETE
 import retrofit2.http.GET
 import retrofit2.http.POST
 import retrofit2.http.PUT
@@ -79,4 +80,9 @@ interface TimesmithApiDescription {
         @Path("id") id: String,
         @Body request: UpdateTimesmithTimeEntryRequest
     ): TimesmithTimeEntry
+
+    @DELETE("api/time-entries/{id}")
+    suspend fun deleteTimeEntry(
+        @Path("id") id: String
+    ): Response<Unit>
 }

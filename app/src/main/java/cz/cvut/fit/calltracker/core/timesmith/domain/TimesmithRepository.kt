@@ -86,4 +86,8 @@ interface TimesmithRepository {
         id: String,
         request: UpdateTimesmithTimeEntryRequest
     ): TimesmithTimeEntry
+
+    suspend fun deleteTimeEntry(
+        id: String
+    )
 }

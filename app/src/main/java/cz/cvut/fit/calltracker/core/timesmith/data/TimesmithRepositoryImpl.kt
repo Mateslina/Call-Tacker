@@ -373,6 +373,19 @@ class TimesmithRepositoryImpl @Inject constructor(
         return entry
     }
 
+    override suspend fun deleteTimeEntry(id: String) {
+        Log.d(TAG, "deleteTimeEntry request: id=$id")
+        val response = api.deleteTimeEntry(id)
+        if (!response.isSuccessful) {
+            throw HttpException(response)
+        }
+
+        timeEntryDao.deleteTagRefsForEntries(listOf(id))
+        timeEntryDao.deleteEntriesByIds(listOf(id))
+        currentOffset = timeEntryDao.getEntryCount()
+        updateCacheTimestamp(TimesmithCachePolicy.CACHE_KEY_ENTRIES)
+    }
+
     private suspend fun syncSingleTrackedEntry(entry: TimesmithTimeEntry) {
         refreshTags(force = false)
 
