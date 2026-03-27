@@ -1,10 +1,11 @@
-package cz.cvut.fit.calltracker.features.timetracking.settings.ui
+package cz.cvut.fit.calltracker.features.settings.ui
 
 import TimeTrackingSettingsUiState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,9 +36,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
-import cz.cvut.fit.calltracker.core.ui.components.ProjectSection
-import cz.cvut.fit.calltracker.core.ui.components.TagsSection
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithProjectSelectionSection
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithTagSelectionSection
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -61,7 +62,7 @@ fun TimeTrackingSettingsScreen(
                     IconButton(onClick = onBackClick) {
                         Icon(
                             imageVector = Icons.Default.ArrowBack,
-                            contentDescription = "Zpět"
+                            contentDescription = "Back"
                         )
                     }
                 },
@@ -72,7 +73,7 @@ fun TimeTrackingSettingsScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
-                            contentDescription = "Obnovit"
+                            contentDescription = "Refresh"
                         )
                     }
                 }
@@ -114,15 +115,19 @@ fun TimeTrackingSettingsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("Výchozí projekt")
+                                    Text("Default project")
                                     Text(
-                                        "Použije se pro hovory, u kterých ještě neexistuje mapování čísla."
+                                        "Used for calls that do not yet have a saved number mapping."
                                     )
 
-                                    ProjectSection(
+                                    TimesmithProjectSelectionSection(
                                         selectedProjectId = state.selectedProjectId,
                                         projects = state.projects,
-                                        onProjectSelected = onProjectSelected
+                                        onProjectSelected = onProjectSelected,
+                                        title = "Project",
+                                        noProjectLabel = "No project",
+                                        searchPlaceholder = "Search projects",
+                                        emptyMessage = "No matching projects."
                                     )
                                 }
                             }
@@ -136,18 +141,21 @@ fun TimeTrackingSettingsScreen(
                                     modifier = Modifier.padding(16.dp),
                                     verticalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("Výchozí tagy")
+                                    Text("Default tags")
                                     Text(
-                                        "Tagy se přidají k hovoru, pokud číslo ještě není spárované s konkrétním projektem a tagy."
+                                        "These tags are added to a call when the number is not yet mapped to a specific project and tags."
                                     )
 
                                     if (state.tags.isEmpty()) {
-                                        Text("Žádné tagy nejsou k dispozici.")
+                                        Text("No tags available.")
                                     } else {
-                                        TagsSection(
+                                        TimesmithTagSelectionSection(
                                             selectedTagIds = state.selectedTagIds,
                                             tags = state.tags,
-                                            onTagToggled = onTagToggled
+                                            onTagToggled = onTagToggled,
+                                            title = "Tags",
+                                            searchPlaceholder = "Search tags",
+                                            emptyMessage = "No matching tags."
                                         )
                                     }
                                 }
@@ -162,7 +170,7 @@ fun TimeTrackingSettingsScreen(
                                     ListItem(
                                         headlineContent = { Text("Billable by default") },
                                         supportingContent = {
-                                            Text("Zapnuté znamená, že nové call time entries budou standardně fakturovatelné.")
+                                            Text("When enabled, new call time entries are marked as billable by default.")
                                         },
                                         trailingContent = {
                                             Switch(
@@ -178,7 +186,7 @@ fun TimeTrackingSettingsScreen(
                                         headlineContent = { Text("Automatic call sync") },
                                         supportingContent = {
                                             Text(
-                                                "Když export hovoru selže kvůli internetu, uloží se do fronty a po připojení se automaticky odešle."
+                                                "If call export fails because of no internet connection, it is queued and sent automatically when the connection is restored."
                                             )
                                         },
                                         trailingContent = {
@@ -196,9 +204,9 @@ fun TimeTrackingSettingsScreen(
                                         supportingContent = {
                                             Text(
                                                 if (state.pendingExportsCount == 0) {
-                                                    "Žádné čekající exporty."
+                                                    "No pending exports."
                                                 } else {
-                                                    "${state.pendingExportsCount} čekajících exportů ve frontě."
+                                                    "${state.pendingExportsCount} pending exports in queue."
                                                 }
                                             )
                                         }
@@ -207,9 +215,9 @@ fun TimeTrackingSettingsScreen(
                                     HorizontalDivider()
 
                                     ListItem(
-                                        headlineContent = { Text("Uložení") },
+                                        headlineContent = { Text("Save") },
                                         supportingContent = {
-                                            Text("Nastavení se použije jako fallback pro nové hovory.")
+                                            Text("These settings are used as fallback defaults for new calls.")
                                         },
                                         trailingContent = {
                                             Button(
@@ -226,10 +234,10 @@ fun TimeTrackingSettingsScreen(
                                                         imageVector = Icons.Default.Check,
                                                         contentDescription = null
                                                     )
-                                                    androidx.compose.foundation.layout.Spacer(
+                                                    Spacer(
                                                         modifier = Modifier.size(8.dp)
                                                     )
-                                                    Text("Uložit")
+                                                    Text("Save")
                                                 }
                                             }
                                         }

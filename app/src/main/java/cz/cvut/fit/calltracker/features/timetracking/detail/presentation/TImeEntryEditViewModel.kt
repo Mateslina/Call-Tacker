@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.detail
+package cz.cvut.fit.calltracker.features.timetracking.detail.presentation
 
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel

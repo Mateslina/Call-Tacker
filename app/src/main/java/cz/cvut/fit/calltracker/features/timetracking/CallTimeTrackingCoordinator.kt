@@ -18,7 +18,7 @@ import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectM
 import cz.cvut.fit.calltracker.features.timetracking.model.ActiveCallTimeTrackingSession
 import cz.cvut.fit.calltracker.features.timetracking.model.CallAssignmentProfile
 import cz.cvut.fit.calltracker.features.timetracking.model.PausedTimerSnapshot
-import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope

@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.settings.ui
+package cz.cvut.fit.calltracker.features.settings.ui
 
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cz.cvut.fit.calltracker.features.timetracking.settings.presentation.TimeTrackingSettingsViewModel
+import cz.cvut.fit.calltracker.features.settings.presentation.TimeTrackingSettingsViewModel
 
 @Composable
 fun TimeTrackingSettingsRoute(

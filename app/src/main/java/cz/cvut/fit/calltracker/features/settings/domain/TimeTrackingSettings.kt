@@ -1,5 +1,6 @@
-package cz.cvut.fit.calltracker.features.timetracking.settings
+package cz.cvut.fit.calltracker.features.settings.domain
 
+import cz.cvut.fit.calltracker.features.settings.data.TimeTrackingSettingsStore
 import javax.inject.Inject
 
 class TimeTrackingSettings @Inject constructor(

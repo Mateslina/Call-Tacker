@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.export.ui
+package cz.cvut.fit.calltracker.features.timetracking.export.presentation
 
 import android.provider.CallLog
 import androidx.lifecycle.SavedStateHandle
@@ -16,7 +16,7 @@ import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.export.model.CallExportBatchResult
 import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
-import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets

@@ -4,7 +4,7 @@ import android.util.Log
 import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
-import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope

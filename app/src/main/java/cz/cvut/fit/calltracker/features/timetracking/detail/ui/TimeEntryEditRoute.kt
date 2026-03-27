@@ -7,7 +7,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import cz.cvut.fit.calltracker.features.timetracking.detail.TimeEntryEditViewModel
+import cz.cvut.fit.calltracker.features.timetracking.detail.presentation.TimeEntryEditViewModel
 
 @Composable
 fun TimeEntryEditRoute(

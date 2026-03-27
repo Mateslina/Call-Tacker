@@ -34,7 +34,7 @@ import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthRoute
 import cz.cvut.fit.calltracker.features.timetracking.list.ui.TimeEntriesRoute
 import cz.cvut.fit.calltracker.features.timetracking.detail.ui.TimeEntryEditRoute
 import cz.cvut.fit.calltracker.features.timetracking.export.ui.TimesmithCallExportRoute
-import cz.cvut.fit.calltracker.features.timetracking.settings.ui.TimeTrackingSettingsRoute
+import cz.cvut.fit.calltracker.features.settings.ui.TimeTrackingSettingsRoute
 import dagger.hilt.android.EntryPointAccessors
 
 @Composable

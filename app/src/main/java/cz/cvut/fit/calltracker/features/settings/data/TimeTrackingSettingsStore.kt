@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.settings
+package cz.cvut.fit.calltracker.features.settings.data
 
 import android.content.Context
 import dagger.hilt.android.qualifiers.ApplicationContext

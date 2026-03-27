@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.features.timetracking.detail.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,12 +16,16 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.CalendarToday
-import androidx.compose.material.icons.outlined.Schedule
-import androidx.compose.material.icons.rounded.ArrowBack
+import androidx.compose.material.icons.filled.AccessTime
+import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.CalendarToday
+import androidx.compose.material.icons.filled.Event
+import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonColors
 import androidx.compose.material3.ButtonDefaults
@@ -37,7 +42,6 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -45,17 +49,17 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
-import cz.cvut.fit.calltracker.core.ui.components.ProjectSection
-import cz.cvut.fit.calltracker.core.ui.components.SectionTitle
-import cz.cvut.fit.calltracker.core.ui.components.TagsSection
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
-import cz.cvut.fit.calltracker.core.ui.components.selectorFieldColors
-import cz.cvut.fit.calltracker.features.timetracking.detail.TimeEntryEditUiState
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithProjectSelectionSection
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithSectionTitle
+import cz.cvut.fit.calltracker.core.ui.components.TimesmithTagSelectionSection
+import cz.cvut.fit.calltracker.core.ui.components.timesmithSelectionFieldColors
+import cz.cvut.fit.calltracker.features.timetracking.detail.presentation.TimeEntryEditUiState
 import java.time.Duration
 import java.time.Instant
 import java.time.ZoneId
@@ -81,8 +85,8 @@ fun TimeEntryEditScreen(
 ) {
     val darkTheme = isSystemInDarkTheme()
     val actionButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (darkTheme) Color.White else Color.Black,
-        contentColor = if (darkTheme) Color.Black else Color.White,
+        containerColor = if (darkTheme) androidx.compose.ui.graphics.Color.White else androidx.compose.ui.graphics.Color.Black,
+        contentColor = if (darkTheme) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -97,7 +101,7 @@ fun TimeEntryEditScreen(
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
-                            imageVector = Icons.Rounded.ArrowBack,
+                            imageVector = Icons.Default.ArrowBack,
                             contentDescription = "Back"
                         )
                     }
@@ -146,50 +150,44 @@ fun TimeEntryEditScreen(
                     ) {
                         EntrySummaryCard(state = state)
 
-                        Surface(
-                            shape = RoundedCornerShape(24.dp),
-                            tonalElevation = 1.dp
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(18.dp)
-                            ) {
-                                DescriptionSection(
-                                    description = state.description,
-                                    onDescriptionChanged = onDescriptionChanged
-                                )
-
-                                BillableSection(
-                                    billable = state.billable,
-                                    onBillableChanged = onBillableChanged
-                                )
-
-                                DateTimeSection(
-                                    startTime = state.startTime,
-                                    endTime = state.endTime,
-                                    onStartTimeChanged = onStartTimeChanged,
-                                    onEndTimeChanged = onEndTimeChanged
-                                )
-
-                                ProjectSection(
-                                    selectedProjectId = state.selectedProjectId,
-                                    projects = state.projects,
-                                    onProjectSelected = onProjectSelected
-                                )
-
-                                TagsSection(
-                                    selectedTagIds = state.selectedTagIds,
-                                    tags = state.tags,
-                                    onTagToggled = onTagToggled
-                                )
-
-                                SaveSection(
-                                    isSaving = state.isSaving,
-                                    onSaveClick = onSaveClick,
-                                    colors = actionButtonColors
-                                )
+                        DescriptionSection(
+                            description = state.description,
+                            onDescriptionChanged = { value ->
+                                onDescriptionChanged(value.take(DESCRIPTION_MAX_LENGTH))
                             }
-                        }
+                        )
+
+                        BillableSection(
+                            billable = state.billable,
+                            onBillableChanged = onBillableChanged
+                        )
+
+                        DateTimeSection(
+                            startTime = state.startTime,
+                            endTime = state.endTime,
+                            onStartTimeChanged = onStartTimeChanged,
+                            onEndTimeChanged = onEndTimeChanged
+                        )
+
+                        TimesmithProjectSelectionSection(
+                            selectedProjectId = state.selectedProjectId,
+                            projects = state.projects,
+                            onProjectSelected = onProjectSelected
+                        )
+
+                        TimesmithTagSelectionSection(
+                            selectedTagIds = state.selectedTagIds,
+                            tags = state.tags,
+                            onTagToggled = onTagToggled
+                        )
+
+                        SaveSection(
+                            isSaving = state.isSaving,
+                            onSaveClick = onSaveClick,
+                            colors = actionButtonColors
+                        )
+
+                        Spacer(modifier = Modifier.size(8.dp))
                     }
                 }
             }
@@ -203,18 +201,20 @@ private fun EntrySummaryCard(
 ) {
     val title = state.description.ifBlank { "Untitled activity" }
 
-    Surface(
-        shape = RoundedCornerShape(24.dp),
-        tonalElevation = 1.dp
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
     ) {
         Column(
-            modifier = Modifier.padding(20.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
             )
 
             Text(
@@ -224,51 +224,18 @@ private fun EntrySummaryCard(
                 fontFamily = FontFamily.Monospace
             )
 
-            SummaryInfoRow(
-                icon = Icons.Outlined.Schedule,
+            InfoRow(
+                icon = Icons.Default.Schedule,
                 label = "Time",
                 value = formatTimeRange(state.startTime, state.endTime)
             )
 
-            SummaryInfoRow(
-                icon = Icons.Outlined.CalendarToday,
+            InfoRow(
+                icon = Icons.Default.CalendarToday,
                 label = "Date",
                 value = formatDateLabel(state.startTime)
             )
         }
-    }
-}
-
-@Composable
-private fun SummaryInfoRow(
-    icon: ImageVector,
-    label: String,
-    value: String
-) {
-    Row(
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.width(10.dp))
-
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-
-        Spacer(modifier = Modifier.width(8.dp))
-
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyLarge,
-            fontWeight = FontWeight.Medium
-        )
     }
 }
 
@@ -280,7 +247,7 @@ private fun DescriptionSection(
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        SectionTitle(title = "Description")
+        TimesmithSectionTitle(title = "Description")
 
         OutlinedTextField(
             value = description,
@@ -295,13 +262,16 @@ private fun DescriptionSection(
             singleLine = true,
             maxLines = 1,
             shape = RoundedCornerShape(16.dp),
+            keyboardOptions = KeyboardOptions(
+                capitalization = KeyboardCapitalization.Sentences
+            ),
             placeholder = {
                 Text("Timer description")
             },
             supportingText = {
                 Text("${description.length}/$DESCRIPTION_MAX_LENGTH")
             },
-            colors = selectorFieldColors()
+            colors = timesmithSelectionFieldColors()
         )
     }
 }
@@ -334,7 +304,7 @@ private fun BillableSection(
                         checkedTrackColor = MaterialTheme.colorScheme.onSurface,
                         checkedBorderColor = MaterialTheme.colorScheme.onSurface,
                         uncheckedThumbColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        uncheckedTrackColor = Color.Transparent,
+                        uncheckedTrackColor = androidx.compose.ui.graphics.Color.Transparent,
                         uncheckedBorderColor = MaterialTheme.colorScheme.outline
                     )
                 )
@@ -353,7 +323,7 @@ private fun DateTimeSection(
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        SectionTitle(title = "Time")
+        TimesmithSectionTitle(title = "Time")
 
         ElevatedCard(
             modifier = Modifier.fillMaxWidth(),
@@ -370,10 +340,10 @@ private fun DateTimeSection(
                     onValueChange = onStartTimeChanged,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     label = { Text("Start time") },
                     placeholder = { Text("2026-03-27T08:00:00Z") },
-                    colors = selectorFieldColors()
+                    colors = timesmithSelectionFieldColors()
                 )
 
                 OutlinedTextField(
@@ -381,10 +351,10 @@ private fun DateTimeSection(
                     onValueChange = onEndTimeChanged,
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    shape = RoundedCornerShape(16.dp),
+                    shape = RoundedCornerShape(14.dp),
                     label = { Text("End time") },
                     placeholder = { Text("2026-03-27T08:30:00Z") },
-                    colors = selectorFieldColors()
+                    colors = timesmithSelectionFieldColors()
                 )
             }
         }
@@ -397,34 +367,80 @@ private fun SaveSection(
     onSaveClick: () -> Unit,
     colors: ButtonColors
 ) {
+    Button(
+        onClick = onSaveClick,
+        enabled = !isSaving,
+        modifier = Modifier.fillMaxWidth(),
+        colors = colors,
+        shape = RoundedCornerShape(14.dp),
+        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 14.dp)
+    ) {
+        if (isSaving) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(18.dp),
+                strokeWidth = 2.dp,
+                color = LocalContentColor.current
+            )
+        } else {
+            Text(
+                text = "Save changes",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold
+            )
+        }
+    }
+}
+
+@Composable
+private fun InfoRow(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    value: String
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        verticalAlignment = Alignment.Top
     ) {
-        Button(
-            onClick = onSaveClick,
-            enabled = !isSaving,
-            modifier = Modifier.fillMaxWidth(),
-            colors = colors,
-            contentPadding = PaddingValues(
-                horizontal = 18.dp,
-                vertical = 14.dp
-            )
+        CallInfoIcon(
+            icon = icon,
+            contentDescription = label
+        )
+
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
         ) {
-            if (isSaving) {
-                CircularProgressIndicator(
-                    modifier = Modifier.size(18.dp),
-                    strokeWidth = 2.dp,
-                    color = LocalContentColor.current
-                )
-            } else {
-                Text(
-                    text = "Save changes",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Text(
+                text = value,
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
+    }
+}
+
+@Composable
+private fun CallInfoIcon(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String?
+) {
+    Box(
+        modifier = Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(MaterialTheme.colorScheme.surfaceVariant),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = contentDescription,
+            modifier = Modifier.size(18.dp)
+        )
     }
 }
 

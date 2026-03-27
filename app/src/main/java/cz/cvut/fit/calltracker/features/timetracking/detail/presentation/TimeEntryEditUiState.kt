@@ -1,4 +1,4 @@
-package cz.cvut.fit.calltracker.features.timetracking.detail
+package cz.cvut.fit.calltracker.features.timetracking.detail.presentation
 
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
