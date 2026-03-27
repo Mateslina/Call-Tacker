@@ -39,8 +39,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
-import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.DatePickerDefaults
+import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
@@ -66,7 +66,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -95,7 +94,6 @@ import cz.cvut.fit.calltracker.core.ui.components.TimesmithProjectSelectionSecti
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithTagSelectionSection
 import cz.cvut.fit.calltracker.core.ui.theme.JetBrainsMono
 import cz.cvut.fit.calltracker.features.timetracking.detail.presentation.TimeEntryEditUiState
-import kotlinx.coroutines.android.awaitFrame
 import java.time.Duration
 import java.time.Instant
 import java.time.LocalDate
@@ -104,6 +102,7 @@ import java.time.ZoneId
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.android.awaitFrame
 import kotlinx.coroutines.delay
 
 private const val DESCRIPTION_MAX_LENGTH = 120
@@ -217,7 +216,7 @@ fun TimeEntryEditScreen(
         topBar = {
             CenterAlignedTopAppBar(
                 colors = TopAppBarDefaults.centerAlignedTopAppBarColors(),
-                title = { Text("Time entry detail") },
+                title = { Text(if (state.isGroupEdit) "Tracked call group" else "Time entry detail") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
                         Icon(
@@ -269,9 +268,16 @@ fun TimeEntryEditScreen(
                         verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
                         EntryMainInfoCard(
-                            description = state.description,
-                            startTime = state.startTime,
-                            endTime = state.endTime,
+                            title = state.displayTitle,
+                            itemCount = state.groupItemCount,
+                            canEditMainFields = state.canEditMainFields,
+                            startTime = if (state.isGroupEdit) state.groupStartTime else state.startTime,
+                            endTime = if (state.isGroupEdit) state.groupEndTime else state.endTime,
+                            durationSeconds = if (state.isGroupEdit) {
+                                state.groupDurationSeconds
+                            } else {
+                                calculateDurationSeconds(state.startTime, state.endTime)
+                            },
                             onDescriptionChanged = onDescriptionChanged,
                             onDurationChanged = { durationSeconds ->
                                 calculateEndTimeFromDuration(
@@ -279,9 +285,21 @@ fun TimeEntryEditScreen(
                                     durationSeconds = durationSeconds
                                 )?.let(onEndTimeChanged)
                             },
-                            onEditStartClick = { showStartTimePicker = true },
-                            onEditEndClick = { showEndTimePicker = true },
-                            onEditDateClick = { showDatePicker = true }
+                            onEditStartClick = if (state.canEditMainFields) {
+                                { showStartTimePicker = true }
+                            } else {
+                                null
+                            },
+                            onEditEndClick = if (state.canEditMainFields) {
+                                { showEndTimePicker = true }
+                            } else {
+                                null
+                            },
+                            onEditDateClick = if (state.canEditMainFields) {
+                                { showDatePicker = true }
+                            } else {
+                                null
+                            }
                         )
 
                         BillableSection(
@@ -306,6 +324,7 @@ fun TimeEntryEditScreen(
 
                         SaveSection(
                             isSaving = state.isSaving,
+                            isGroupEdit = state.isGroupEdit,
                             onSaveClick = onSaveClick,
                             colors = actionButtonColors
                         )
@@ -320,14 +339,17 @@ fun TimeEntryEditScreen(
 
 @Composable
 private fun EntryMainInfoCard(
-    description: String,
+    title: String,
+    itemCount: Int,
+    canEditMainFields: Boolean,
     startTime: String,
     endTime: String,
+    durationSeconds: Long,
     onDescriptionChanged: (String) -> Unit,
     onDurationChanged: (Long) -> Unit,
-    onEditStartClick: () -> Unit,
-    onEditEndClick: () -> Unit,
-    onEditDateClick: () -> Unit
+    onEditStartClick: (() -> Unit)?,
+    onEditEndClick: (() -> Unit)?,
+    onEditDateClick: (() -> Unit)?
 ) {
     var editSession by rememberSaveable { mutableIntStateOf(0) }
 
@@ -345,43 +367,58 @@ private fun EntryMainInfoCard(
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            InlineEditableTitle(
-                value = description,
-                editSession = editSession,
-                onStartEditing = { closeInlineEditors() },
-                onValueChange = {
-                    onDescriptionChanged(
-                        it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
-                    )
-                }
-            )
+            if (canEditMainFields) {
+                InlineEditableTitle(
+                    value = title,
+                    editSession = editSession,
+                    onStartEditing = { closeInlineEditors() },
+                    onValueChange = {
+                        onDescriptionChanged(
+                            it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
+                        )
+                    }
+                )
 
-            InlineEditableDuration(
-                durationSeconds = calculateDurationSeconds(startTime, endTime),
-                editSession = editSession,
-                onStartEditing = { closeInlineEditors() },
-                onApply = onDurationChanged
-            )
+                InlineEditableDuration(
+                    durationSeconds = durationSeconds,
+                    editSession = editSession,
+                    onStartEditing = { closeInlineEditors() },
+                    onApply = onDurationChanged
+                )
+            } else {
+                StaticTitleRow(
+                    value = title,
+                    supportingText = if (itemCount > 1) "$itemCount tracked calls" else null
+                )
+
+                StaticDurationRow(
+                    durationSeconds = durationSeconds
+                )
+            }
 
             HorizontalDivider()
 
             PickerInfoRow(
                 icon = Icons.Default.Schedule,
-                label = "Start time",
+                label = if (canEditMainFields) "Start time" else "First start",
                 value = formatClockLabel(startTime),
-                onEditClick = {
-                    closeInlineEditors()
-                    onEditStartClick()
+                onEditClick = onEditStartClick?.let {
+                    {
+                        closeInlineEditors()
+                        it()
+                    }
                 }
             )
 
             PickerInfoRow(
                 icon = Icons.Default.AccessTime,
-                label = "End time",
+                label = if (canEditMainFields) "End time" else "Last end",
                 value = formatClockLabel(endTime),
-                onEditClick = {
-                    closeInlineEditors()
-                    onEditEndClick()
+                onEditClick = onEditEndClick?.let {
+                    {
+                        closeInlineEditors()
+                        it()
+                    }
                 }
             )
 
@@ -389,13 +426,59 @@ private fun EntryMainInfoCard(
                 icon = Icons.Default.CalendarToday,
                 label = "Date",
                 value = formatDateLabel(startTime),
-                onEditClick = {
-                    closeInlineEditors()
-                    onEditDateClick()
+                onEditClick = onEditDateClick?.let {
+                    {
+                        closeInlineEditors()
+                        it()
+                    }
                 }
             )
         }
     }
+}
+
+@Composable
+private fun StaticTitleRow(
+    value: String,
+    supportingText: String?
+) {
+    Column(
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Text(
+            text = value.ifBlank { "Untitled activity" },
+            style = MaterialTheme.typography.titleLarge.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontSize = 20.sp
+            ),
+            color = MaterialTheme.colorScheme.onSurface
+        )
+
+        supportingText
+            ?.takeIf { it.isNotBlank() }
+            ?.let {
+                Text(
+                    text = it,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+    }
+}
+
+@Composable
+private fun StaticDurationRow(
+    durationSeconds: Long
+) {
+    Text(
+        text = formatDurationHms(durationSeconds),
+        style = MaterialTheme.typography.headlineMedium.copy(
+            fontFamily = JetBrainsMono,
+            fontWeight = FontWeight.Medium,
+            fontSize = 28.sp
+        ),
+        color = MaterialTheme.colorScheme.onSurface
+    )
 }
 
 @Composable
@@ -525,7 +608,6 @@ private fun InlineEditableTitle(
     }
 }
 
-
 @Composable
 private fun InlineEditableDuration(
     durationSeconds: Long,
@@ -649,29 +731,13 @@ private fun InlineEditableDuration(
 
     fun displayedValueFor(segment: DurationSegment): String {
         val text = textFieldFor(segment).text
-        return when (segment) {
-            DurationSegment.HOURS -> {
-                if (isEditing && activeSegment == segment && text.isNotBlank()) {
-                    text.padStart(2, '0')
-                } else {
-                    committedHours.toString().padStart(2, '0')
-                }
-            }
-
-            DurationSegment.MINUTES -> {
-                if (isEditing && activeSegment == segment && text.isNotBlank()) {
-                    text.padStart(2, '0')
-                } else {
-                    committedMinutes.toString().padStart(2, '0')
-                }
-            }
-
-            DurationSegment.SECONDS -> {
-                if (isEditing && activeSegment == segment && text.isNotBlank()) {
-                    text.padStart(2, '0')
-                } else {
-                    committedSeconds.toString().padStart(2, '0')
-                }
+        return if (isEditing && activeSegment == segment && text.isNotBlank()) {
+            text
+        } else {
+            when (segment) {
+                DurationSegment.HOURS -> committedHours.toString().padStart(2, '0')
+                DurationSegment.MINUTES -> committedMinutes.toString().padStart(2, '0')
+                DurationSegment.SECONDS -> committedSeconds.toString().padStart(2, '0')
             }
         }
     }
@@ -745,35 +811,44 @@ private fun InlineEditableDuration(
         )
     }
 
-    fun updateSegmentText(segment: DurationSegment, updated: TextFieldValue) {
-        val rawDigits = updated.text.filter(Char::isDigit).take(2)
+    fun normalizeSegmentInput(segment: DurationSegment, digits: String): String {
+        if (digits.isBlank()) return ""
 
-        val cappedText = if (rawDigits.isBlank()) {
-            ""
-        } else {
-            val parsed = rawDigits.toIntOrNull() ?: 0
-            parsed.coerceIn(0, maxValueFor(segment)).toString()
+        val rawTwoDigits = digits.take(2)
+        val parsed = rawTwoDigits.toIntOrNull() ?: 0
+        val capped = parsed.coerceIn(0, maxValueFor(segment))
+
+        return when {
+            parsed == capped -> rawTwoDigits
+            else -> capped.toString().padStart(rawTwoDigits.length.coerceAtMost(2), '0')
         }
+    }
 
-        val newValue = TextFieldValue(
-            text = cappedText,
-            selection = TextRange(cappedText.length)
+    fun updateSegmentText(segment: DurationSegment, updated: TextFieldValue) {
+        if (!isEditing || activeSegment != segment) return
+
+        val rawDigits = updated.text.filter(Char::isDigit).take(2)
+        val normalized = normalizeSegmentInput(segment, rawDigits)
+
+        setTextFieldFor(
+            segment,
+            TextFieldValue(
+                text = normalized,
+                selection = TextRange(normalized.length)
+            )
         )
 
-        setTextFieldFor(segment, newValue)
-
-        if (cappedText.isNotBlank()) {
-            setCommittedFor(segment, cappedText.toInt())
+        if (normalized.isNotBlank()) {
+            setCommittedFor(segment, normalized.toIntOrNull() ?: 0)
         }
 
-        if (rawDigits.length == 2) {
+        if (normalized.length == 2) {
             val next = nextSegmentAfterFilled(segment, direction)
             if (next != null) {
-                selectSegment(
-                    segment = next,
-                    newDirection = direction,
-                    freshInput = true
-                )
+                activeSegment = next
+                suppressBlurClose = true
+                resetFieldForFreshInput(next)
+                requestSegmentFocus(next)
             } else {
                 putCursorToEnd(segment)
             }
@@ -854,7 +929,7 @@ private fun InlineEditableDuration(
                             selectSegment(
                                 segment = DurationSegment.HOURS,
                                 newDirection = direction,
-                                freshInput = false
+                                freshInput = true
                             )
                         } else {
                             startEditing(DurationSegment.HOURS)
@@ -863,8 +938,9 @@ private fun InlineEditableDuration(
                     onValueChange = { updateSegmentText(DurationSegment.HOURS, it) },
                     onFocusChanged = {
                         hourFocused = it
-                        if (it) {
+                        if (it && isEditing) {
                             activeSegment = DurationSegment.HOURS
+                            resetFieldForFreshInput(DurationSegment.HOURS)
                             putCursorToEnd(DurationSegment.HOURS)
                         }
                     }
@@ -892,7 +968,7 @@ private fun InlineEditableDuration(
                             selectSegment(
                                 segment = DurationSegment.MINUTES,
                                 newDirection = direction,
-                                freshInput = false
+                                freshInput = true
                             )
                         } else {
                             startEditing(DurationSegment.MINUTES)
@@ -901,8 +977,9 @@ private fun InlineEditableDuration(
                     onValueChange = { updateSegmentText(DurationSegment.MINUTES, it) },
                     onFocusChanged = {
                         minuteFocused = it
-                        if (it) {
+                        if (it && isEditing) {
                             activeSegment = DurationSegment.MINUTES
+                            resetFieldForFreshInput(DurationSegment.MINUTES)
                             putCursorToEnd(DurationSegment.MINUTES)
                         }
                     }
@@ -930,7 +1007,7 @@ private fun InlineEditableDuration(
                             selectSegment(
                                 segment = DurationSegment.SECONDS,
                                 newDirection = direction,
-                                freshInput = false
+                                freshInput = true
                             )
                         } else {
                             startEditing(DurationSegment.SECONDS)
@@ -939,8 +1016,9 @@ private fun InlineEditableDuration(
                     onValueChange = { updateSegmentText(DurationSegment.SECONDS, it) },
                     onFocusChanged = {
                         secondFocused = it
-                        if (it) {
+                        if (it && isEditing) {
                             activeSegment = DurationSegment.SECONDS
+                            resetFieldForFreshInput(DurationSegment.SECONDS)
                             putCursorToEnd(DurationSegment.SECONDS)
                         }
                     }
@@ -1066,7 +1144,7 @@ private fun PickerInfoRow(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     label: String,
     value: String,
-    onEditClick: () -> Unit
+    onEditClick: (() -> Unit)?
 ) {
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -1096,11 +1174,13 @@ private fun PickerInfoRow(
             )
         }
 
-        IconButton(onClick = onEditClick) {
-            Icon(
-                imageVector = Icons.Default.Edit,
-                contentDescription = "Edit $label"
-            )
+        if (onEditClick != null) {
+            IconButton(onClick = onEditClick) {
+                Icon(
+                    imageVector = Icons.Default.Edit,
+                    contentDescription = "Edit $label"
+                )
+            }
         }
     }
 }
@@ -1145,6 +1225,7 @@ private fun BillableSection(
 @Composable
 private fun SaveSection(
     isSaving: Boolean,
+    isGroupEdit: Boolean,
     onSaveClick: () -> Unit,
     colors: ButtonColors
 ) {
@@ -1164,7 +1245,7 @@ private fun SaveSection(
             )
         } else {
             Text(
-                text = "Save changes",
+                text = if (isGroupEdit) "Save group changes" else "Save changes",
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold
             )
@@ -1433,6 +1514,14 @@ private fun formatClockLabel(value: String): String {
     val zoneId = ZoneId.systemDefault()
     val formatter = DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
     return parseInstant(value)?.atZone(zoneId)?.format(formatter) ?: "—"
+}
+
+private fun formatDurationHms(totalSeconds: Long): String {
+    val safeSeconds = totalSeconds.coerceAtLeast(0L)
+    val hours = safeSeconds / 3600
+    val minutes = (safeSeconds % 3600) / 60
+    val seconds = safeSeconds % 60
+    return "%02d:%02d:%02d".format(hours, minutes, seconds)
 }
 
 private fun formatDateLabel(startTime: String): String {

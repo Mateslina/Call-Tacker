@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -29,6 +30,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccessTime
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Search
@@ -81,8 +83,8 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
 import cz.cvut.fit.calltracker.core.ui.theme.JetBrainsMono
-import cz.cvut.fit.calltracker.features.timetracking.list.presentation.TimeEntriesUiState
 import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
+import cz.cvut.fit.calltracker.features.timetracking.list.presentation.TimeEntriesUiState
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate
@@ -118,15 +120,20 @@ private data class TimeEntryDisplayItem(
     val startInstant: Instant?,
     val endInstant: Instant?,
     val day: LocalDate?,
+    val billable: Boolean
 )
 
 private data class GroupedTimeEntry(
     val key: String,
     val primaryEntry: TimeEntryDisplayItem,
     val items: List<TimeEntryDisplayItem>,
-    val totalDurationSeconds: Long
+    val totalDurationSeconds: Long,
+    val groupStartTime: String,
+    val groupEndTime: String
 ) {
     val count: Int get() = items.size
+    val entryIds: List<String> get() = items.map { it.entry.id }
+    val groupTitle: String get() = primaryEntry.title
 }
 
 private data class TimeEntrySection(
@@ -139,7 +146,6 @@ private val LeadingSlotWidth = 42.dp
 private val StatusBadgeMinHeight = 36.dp
 private val CardHorizontalPadding = 24.dp
 private val ContentGapAfterLeading = 12.dp
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimeEntriesScreen(
@@ -150,6 +156,14 @@ fun TimeEntriesScreen(
     onRetry: () -> Unit,
     onOpenSettings: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    onOpenGroupEdit: (
+        primaryEntryId: String,
+        entryIds: List<String>,
+        groupTitle: String,
+        groupStartTime: String,
+        groupEndTime: String,
+        groupDurationSeconds: Long
+    ) -> Unit,
     onLoadMore: (String?) -> Unit,
     onSearchQueryChanged: (String) -> Unit
 ) {
@@ -202,9 +216,7 @@ fun TimeEntriesScreen(
     }
 
     Scaffold(
-        snackbarHost = {
-            SnackbarHost(hostState = snackbarHostState)
-        }
+        snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { innerPadding ->
         Column(
             modifier = Modifier
@@ -304,8 +316,16 @@ fun TimeEntriesScreen(
                                             onToggleExpanded = {
                                                 expandedGroups[group.key] = !isExpanded
                                             },
-                                            onEntryClick = { entryId ->
-                                                onOpenEntry(entryId)
+                                            onEntryClick = onOpenEntry,
+                                            onGroupEditClick = {
+                                                onOpenGroupEdit(
+                                                    group.primaryEntry.entry.id,
+                                                    group.entryIds,
+                                                    group.groupTitle,
+                                                    group.groupStartTime,
+                                                    group.groupEndTime,
+                                                    group.totalDurationSeconds
+                                                )
                                             }
                                         )
                                     }
@@ -331,6 +351,7 @@ fun TimeEntriesScreen(
         }
     }
 }
+
 @Composable
 private fun TimeEntriesTopSection(
     searchQuery: String,
@@ -412,9 +433,7 @@ private fun TimeEntriesTopSection(
             modifier = Modifier.fillMaxWidth(),
             singleLine = true,
             shape = RoundedCornerShape(18.dp),
-            placeholder = {
-                Text("Search entries")
-            },
+            placeholder = { Text("Search entries") },
             colors = textFieldColors,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(
@@ -587,11 +606,7 @@ private fun TimeEntriesErrorState(
                 modifier = Modifier.padding(top = 6.dp)
             )
 
-            Spacer(modifier = Modifier.width(0.dp))
-
-            TextButton(
-                onClick = onRetry
-            ) {
+            TextButton(onClick = onRetry) {
                 Text("Retry")
             }
         }
@@ -603,7 +618,8 @@ private fun GroupedTimeEntryCard(
     group: GroupedTimeEntry,
     isExpanded: Boolean,
     onToggleExpanded: () -> Unit,
-    onEntryClick: (String) -> Unit
+    onEntryClick: (String) -> Unit,
+    onGroupEditClick: () -> Unit
 ) {
     val expanded = isExpanded && group.count > 1
 
@@ -615,6 +631,13 @@ private fun GroupedTimeEntryCard(
             onClick = {
                 if (group.count > 1) {
                     onToggleExpanded()
+                } else {
+                    onEntryClick(group.primaryEntry.entry.id)
+                }
+            },
+            onEditClick = {
+                if (group.count > 1) {
+                    onGroupEditClick()
                 } else {
                     onEntryClick(group.primaryEntry.entry.id)
                 }
@@ -633,6 +656,7 @@ private fun GroupedTimeEntryCard(
                 TimeEntryListEntryCard(
                     item = item,
                     onClick = { onEntryClick(item.entry.id) },
+                    onEditClick = { onEntryClick(item.entry.id) },
                     durationText = formatDurationHms(item.durationSeconds),
                     position = if (isLast) {
                         ConnectedCardPosition.Bottom
@@ -652,6 +676,7 @@ private fun GroupedTimeEntryCard(
 private fun TimeEntryListEntryCard(
     item: TimeEntryDisplayItem,
     onClick: () -> Unit,
+    onEditClick: () -> Unit,
     durationText: String,
     position: ConnectedCardPosition,
     showBottomDivider: Boolean,
@@ -660,74 +685,92 @@ private fun TimeEntryListEntryCard(
 ) {
     val shape = entryShape(position)
 
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clip(shape)
-            .clickable(onClick = onClick),
-        shape = shape,
-        tonalElevation = 2.dp,
-        shadowElevation = 0.dp,
-        color = MaterialTheme.colorScheme.surfaceContainerLow
+    Box(
+        modifier = Modifier.fillMaxWidth()
     ) {
-        Column {
-            Row(
-                modifier = Modifier.padding(
-                    start = CardHorizontalPadding,
-                    end = CardHorizontalPadding,
-                    top = 14.dp,
-                    bottom = 14.dp
-                ),
-                verticalAlignment = Alignment.Top
-            ) {
-                if (groupCount != null) {
-                    LeadingEntrySlot {
-                        GroupCountExpandButton(
-                            count = groupCount,
-                            isExpanded = isGroupExpanded,
-                            onClick = onClick
-                        )
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .clickable(onClick = onClick),
+            shape = shape,
+            tonalElevation = 2.dp,
+            shadowElevation = 0.dp,
+            color = MaterialTheme.colorScheme.surfaceContainerLow
+        ) {
+            Column {
+                Row(
+                    modifier = Modifier.padding(
+                        start = CardHorizontalPadding,
+                        end = CardHorizontalPadding,
+                        top = 14.dp,
+                        bottom = 14.dp
+                    ),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (groupCount != null) {
+                        LeadingEntrySlot {
+                            GroupCountExpandButton(
+                                count = groupCount,
+                                isExpanded = isGroupExpanded,
+                                onClick = onClick
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(ContentGapAfterLeading))
                     }
 
-                    Spacer(modifier = Modifier.width(ContentGapAfterLeading))
-                }
+                    Column(
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        Text(
+                            text = item.title,
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
 
-                Column(
-                    modifier = Modifier.weight(1f)
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-
-                    DurationRow(
-                        durationText = durationText,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-
-                    ProjectRow(
-                        projectName = item.projectName,
-                        projectColor = item.projectColor,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-
-                    if (item.tags.isNotEmpty()) {
-                        TagsLine(
-                            tags = item.tags,
+                        DurationRow(
+                            durationText = durationText,
                             modifier = Modifier.padding(top = 8.dp)
                         )
+
+                        ProjectRow(
+                            projectName = item.projectName,
+                            projectColor = item.projectColor,
+                            modifier = Modifier.padding(top = 8.dp)
+                        )
+
+                        if (item.tags.isNotEmpty()) {
+                            TagsLine(
+                                tags = item.tags,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
                     }
                 }
-            }
 
-            if (showBottomDivider) {
-                HorizontalDivider(
-                    modifier = Modifier.padding(horizontal = CardHorizontalPadding)
-                )
+                if (showBottomDivider) {
+                    HorizontalDivider(
+                        modifier = Modifier.padding(horizontal = CardHorizontalPadding)
+                    )
+                }
             }
+        }
+
+        IconButton(
+            onClick = onEditClick,
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .offset(x = (-CardHorizontalPadding))
+                .size(48.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Default.Edit,
+                contentDescription = "Edit time entry",
+                modifier = Modifier.size(24.dp)
+            )
         }
     }
 }
@@ -856,21 +899,15 @@ private fun TagsLine(
     val text = remember(tags, fallbackColor) {
         buildAnnotatedString {
             tags.forEachIndexed { index, tag ->
-
                 val dotColor = tag.color ?: fallbackColor
 
-                withStyle(
-                    style = SpanStyle(color = dotColor)
-                ) {
+                withStyle(style = SpanStyle(color = dotColor)) {
                     append("●")
                 }
 
                 append(" ")
 
-                // název tagu už normálně (nebarevný)
-                withStyle(
-                    style = SpanStyle(color = fallbackColor)
-                ) {
+                withStyle(style = SpanStyle(color = fallbackColor)) {
                     append(tag.name)
                 }
 
@@ -973,6 +1010,7 @@ private fun buildSections(
             startInstant = startInstant,
             endInstant = endInstant,
             day = day,
+            billable = entry.billable
         )
     }
 
@@ -1007,18 +1045,24 @@ private fun buildSections(
                         append(item.projectId ?: "no_project")
                         append("|")
                         append(item.tagIds.joinToString(","))
+                        append("|")
+                        append(item.billable)
                     }
                 }
                 .values
                 .map { groupItems ->
-                    val sortedItems = groupItems.sortedByDescending { it.startInstant ?: Instant.EPOCH }
-                    val primary = sortedItems.first()
+                    val sortedForDisplay = groupItems.sortedByDescending { it.startInstant ?: Instant.EPOCH }
+                    val primary = sortedForDisplay.first()
+                    val earliest = groupItems.minByOrNull { it.startInstant ?: Instant.MAX }
+                    val latest = groupItems.maxByOrNull { it.endInstant ?: it.startInstant ?: Instant.EPOCH }
 
                     GroupedTimeEntry(
                         key = buildGroupStableKey(day, primary),
                         primaryEntry = primary,
-                        items = sortedItems,
-                        totalDurationSeconds = sortedItems.sumOf { it.durationSeconds }
+                        items = sortedForDisplay,
+                        totalDurationSeconds = sortedForDisplay.sumOf { it.durationSeconds },
+                        groupStartTime = earliest?.entry?.startTime ?: primary.entry.startTime,
+                        groupEndTime = latest?.entry?.endTime ?: latest?.entry?.startTime ?: primary.entry.endTime.orEmpty()
                     )
                 }
                 .sortedByDescending { it.primaryEntry.startInstant ?: Instant.EPOCH }
@@ -1047,6 +1091,8 @@ private fun buildGroupStableKey(
         append(item.projectId ?: "no_project")
         append("|")
         append(item.tagIds.joinToString(","))
+        append("|")
+        append(item.billable)
     }
 }
 

@@ -15,6 +15,14 @@ fun TimeEntriesRoute(
     contentPadding: PaddingValues,
     onOpenSettings: () -> Unit,
     onOpenEntry: (String) -> Unit,
+    onOpenGroupEdit: (
+        primaryEntryId: String,
+        entryIds: List<String>,
+        groupTitle: String,
+        groupStartTime: String,
+        groupEndTime: String,
+        groupDurationSeconds: Long
+    ) -> Unit,
     viewModel: TimeEntriesViewModel = hiltViewModel()
 ) {
     val snackbarHostState = remember { SnackbarHostState() }
@@ -34,6 +42,7 @@ fun TimeEntriesRoute(
         onRetry = viewModel::refresh,
         onOpenSettings = onOpenSettings,
         onOpenEntry = onOpenEntry,
+        onOpenGroupEdit = onOpenGroupEdit,
         onLoadMore = viewModel::loadMoreIfNeeded,
         onSearchQueryChanged = viewModel::onSearchQueryChanged
     )

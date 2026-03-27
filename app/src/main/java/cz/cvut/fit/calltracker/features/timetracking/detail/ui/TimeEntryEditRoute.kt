@@ -11,7 +11,6 @@ import cz.cvut.fit.calltracker.features.timetracking.detail.presentation.TimeEnt
 
 @Composable
 fun TimeEntryEditRoute(
-    entryId: String,
     onBackClick: () -> Unit,
     onSaved: () -> Unit,
     viewModel: TimeEntryEditViewModel = hiltViewModel()
