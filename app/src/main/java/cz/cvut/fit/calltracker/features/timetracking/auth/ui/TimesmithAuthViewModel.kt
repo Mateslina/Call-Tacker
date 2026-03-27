@@ -140,14 +140,51 @@ class TimesmithAuthViewModel @Inject constructor(
                 }
 
                 syncExportedCallsInBackground()
-            }.onFailure {
-                repository.logout()
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        isLoggedIn = false,
-                        password = ""
-                    )
+            }.onFailure { throwable ->
+                when (throwable) {
+                    is java.io.IOException -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isLoggedIn = true,
+                                password = "",
+                                error = null
+                            )
+                        }
+                    }
+
+                    is retrofit2.HttpException -> {
+                        if (throwable.code() == 401 || throwable.code() == 403) {
+                            repository.logout()
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isLoggedIn = false,
+                                    password = ""
+                                )
+                            }
+                        } else {
+                            _uiState.update {
+                                it.copy(
+                                    isLoading = false,
+                                    isLoggedIn = true,
+                                    password = "",
+                                    error = null
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                isLoggedIn = true,
+                                password = "",
+                                error = null
+                            )
+                        }
+                    }
                 }
             }
         }

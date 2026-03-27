@@ -8,6 +8,7 @@ data class TimeEntriesUiState(
     val isLoading: Boolean = false,
     val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
+    val isOffline: Boolean = false,
     val entries: List<TimesmithTimeEntry> = emptyList(),
     val projects: List<TimesmithProject> = emptyList(),
     val tags: List<TimesmithTag> = emptyList(),

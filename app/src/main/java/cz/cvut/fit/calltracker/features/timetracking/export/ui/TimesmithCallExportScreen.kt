@@ -82,6 +82,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+import cz.cvut.fit.calltracker.core.ui.TimesmithOfflineBanner
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthContent
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthUiState
 
@@ -145,136 +146,139 @@ fun TimesmithCallExportScreen(
         },
         contentWindowInsets = WindowInsets.navigationBars
     ) { innerPadding ->
-        when {
-            state.requiresLogin -> {
-                TimesmithAuthContent(
-                    state = authState,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    onEmailChange = {
-                        if (authState.error != null) {
-                            onLoginErrorDismiss()
-                        }
-                        onLoginEmailChanged(it)
-                    },
-                    onPasswordChange = {
-                        if (authState.error != null) {
-                            onLoginErrorDismiss()
-                        }
-                        onLoginPasswordChanged(it)
-                    },
-                    onPasswordVisibilityToggle = onLoginPasswordVisibilityToggle,
-                    onLoginClick = onLoginClick
-                )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (state.isOffline) {
+                TimesmithOfflineBanner()
             }
 
-            state.isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
+            when {
+                state.requiresLogin -> {
+                    TimesmithAuthContent(
+                        state = authState,
+                        modifier = Modifier.fillMaxSize(),
+                        onEmailChange = {
+                            if (authState.error != null) {
+                                onLoginErrorDismiss()
+                            }
+                            onLoginEmailChanged(it)
+                        },
+                        onPasswordChange = {
+                            if (authState.error != null) {
+                                onLoginErrorDismiss()
+                            }
+                            onLoginPasswordChanged(it)
+                        },
+                        onPasswordVisibilityToggle = onLoginPasswordVisibilityToggle,
+                        onLoginClick = onLoginClick
+                    )
                 }
-            }
 
-            state.startTimeIso.isBlank() || state.endTimeIso.isBlank() -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Button(
-                        onClick = onRetryClick,
-                        colors = actionButtonColors
+                state.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text("Try again")
+                        CircularProgressIndicator()
                     }
                 }
-            }
 
-            else -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .verticalScroll(rememberScrollState())
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    if (state.isGroupExport) {
-                        ExportGroupSummary(
-                            state = state,
-                            onCallSelectionToggled = onCallSelectionToggled,
-                            onSelectAllPending = onSelectAllPending,
-                            onUnselectAllPending = onUnselectAllPending
-                        )
-                    } else {
-                        SingleCallSummaryCard(state = state)
-                    }
-
-                    DescriptionSection(
-                        description = state.description,
-                        onDescriptionChanged = { value ->
-                            onDescriptionChanged(value.take(DESCRIPTION_MAX_LENGTH))
+                state.startTimeIso.isBlank() || state.endTimeIso.isBlank() -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Button(
+                            onClick = onRetryClick,
+                            colors = actionButtonColors
+                        ) {
+                            Text("Try again")
                         }
-                    )
+                    }
+                }
 
-                    BillableSection(
-                        billable = state.billable,
-                        onBillableChanged = onBillableChanged
-                    )
-
-                    ProjectSection(
-                        selectedProjectId = state.selectedProjectId,
-                        projects = state.availableProjects,
-                        onProjectSelected = onProjectSelected
-                    )
-
-                    TagsSection(
-                        selectedTagIds = state.selectedTagIds,
-                        tags = state.availableTags,
-                        requiredTagId = state.requiredTagId,
-                        requiredTagName = state.requiredTagName,
-                        requiredTagHelpText = state.requiredTagHelpText,
-                        onTagToggled = onTagToggled
-                    )
-
-                    Button(
-                        onClick = onSaveClick,
-                        enabled = !state.isSaving && state.selectedPendingCallsCount > 0,
+                else -> {
+                    Column(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp),
-                        colors = actionButtonColors,
-                        shape = RoundedCornerShape(14.dp),
-                        contentPadding = PaddingValues(horizontal = 16.dp)
+                            .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
                     ) {
-                        if (state.isSaving) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(20.dp),
-                                color = if (darkTheme) Color.Black else Color.White,
-                                strokeWidth = 2.dp
+                        if (state.isGroupExport) {
+                            ExportGroupSummary(
+                                state = state,
+                                onCallSelectionToggled = onCallSelectionToggled,
+                                onSelectAllPending = onSelectAllPending,
+                                onUnselectAllPending = onUnselectAllPending
                             )
                         } else {
-                            Text(
-                                text = when {
-                                    state.isGroupExport && state.selectedPendingCallsCount > 0 ->
-                                        "Export ${state.selectedPendingCallsCount} calls"
-                                    state.isGroupExport ->
-                                        "No calls selected"
-                                    else ->
-                                        "Export call"
-                                },
-                                fontWeight = FontWeight.SemiBold
-                            )
+                            SingleCallSummaryCard(state = state)
                         }
-                    }
 
-                    Spacer(modifier = Modifier.height(8.dp))
+                        DescriptionSection(
+                            description = state.description,
+                            onDescriptionChanged = { value ->
+                                onDescriptionChanged(value.take(DESCRIPTION_MAX_LENGTH))
+                            }
+                        )
+
+                        BillableSection(
+                            billable = state.billable,
+                            onBillableChanged = onBillableChanged
+                        )
+
+                        ProjectSection(
+                            selectedProjectId = state.selectedProjectId,
+                            projects = state.availableProjects,
+                            onProjectSelected = onProjectSelected
+                        )
+
+                        TagsSection(
+                            selectedTagIds = state.selectedTagIds,
+                            tags = state.availableTags,
+                            requiredTagId = state.requiredTagId,
+                            requiredTagName = state.requiredTagName,
+                            requiredTagHelpText = state.requiredTagHelpText,
+                            onTagToggled = onTagToggled
+                        )
+
+                        Button(
+                            onClick = onSaveClick,
+                            enabled = !state.isSaving && state.selectedPendingCallsCount > 0,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp),
+                            colors = actionButtonColors,
+                            shape = RoundedCornerShape(14.dp),
+                            contentPadding = PaddingValues(horizontal = 16.dp)
+                        ) {
+                            if (state.isSaving) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(20.dp),
+                                    color = if (darkTheme) Color.Black else Color.White,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Text(
+                                    text = when {
+                                        state.isGroupExport && state.selectedPendingCallsCount > 0 ->
+                                            "Export ${state.selectedPendingCallsCount} calls"
+                                        state.isGroupExport ->
+                                            "No calls selected"
+                                        else ->
+                                            "Export call"
+                                    },
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(8.dp))
+                    }
                 }
             }
         }

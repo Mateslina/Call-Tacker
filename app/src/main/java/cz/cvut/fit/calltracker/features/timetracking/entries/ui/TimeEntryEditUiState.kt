@@ -6,6 +6,7 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 data class TimeEntryEditUiState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
+    val isOffline: Boolean = false,
     val entryId: String = "",
     val description: String = "",
     val billable: Boolean = true,

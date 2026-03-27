@@ -8,6 +8,7 @@ import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TA
 data class TimesmithCallExportUiState(
     val isLoading: Boolean = true,
     val isSaving: Boolean = false,
+    val isOffline: Boolean = false,
     val requiresLogin: Boolean = false,
     val saveCompleted: Boolean = false,
     val callLogId: String = "",

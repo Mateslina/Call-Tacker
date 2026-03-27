@@ -5,6 +5,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.navigation.Route
+import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
@@ -44,7 +45,8 @@ class TimesmithCallExportViewModel @Inject constructor(
     private val callExportRepository: CallExportRepository,
     private val matcher: PhoneNumberProjectMatcher,
     private val settings: TimeTrackingSettings,
-    private val exportedCallsStore: ExportedCallsStore
+    private val exportedCallsStore: ExportedCallsStore,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val exportCalls: List<ExportCallItem> = parseExportCalls(savedStateHandle)
@@ -55,8 +57,19 @@ class TimesmithCallExportViewModel @Inject constructor(
     private var metadataJob: Job? = null
 
     init {
+        observeNetworkStatus()
         observeCachedMetadata()
         load()
+    }
+
+    private fun observeNetworkStatus() {
+        viewModelScope.launch {
+            networkMonitor.observeIsOnline().collect { isOnline ->
+                _uiState.update {
+                    it.copy(isOffline = !isOnline)
+                }
+            }
+        }
     }
 
     fun load() {
@@ -122,8 +135,8 @@ class TimesmithCallExportViewModel @Inject constructor(
                 ?.takeIf { it.isNotBlank() }
                 ?.let { matcher.resolveForNumber(it) }
 
-            val initialProjectId = mapping?.projectId ?: settings.getDefaultProject()
-            val initialUserTagIds = (mapping?.tagIds ?: settings.getDefaultTags())
+            val initialProjectIdFromMapping = mapping?.projectId ?: settings.getDefaultProject()
+            val initialUserTagIdsFromMapping = (mapping?.tagIds ?: settings.getDefaultTags())
                 .filter { it.isNotBlank() }
                 .toSet()
 
@@ -131,6 +144,7 @@ class TimesmithCallExportViewModel @Inject constructor(
 
             _uiState.value = TimesmithCallExportUiState(
                 isLoading = true,
+                isOffline = _uiState.value.isOffline,
                 callLogId = firstCall.callLogId,
                 number = representativeNumber.orEmpty(),
                 displayName = representativeDisplayName.orEmpty(),
@@ -153,26 +167,90 @@ class TimesmithCallExportViewModel @Inject constructor(
                 alreadyExportedCallsCount = alreadyExportedCount,
                 callItems = callItems,
                 selectedCallLogIds = selectedPendingIds,
-                selectedProjectId = initialProjectId,
-                selectedTagIds = initialUserTagIds,
+                selectedProjectId = initialProjectIdFromMapping,
+                selectedTagIds = initialUserTagIdsFromMapping,
                 errorMessage = null,
                 savedMessage = null,
                 saveCompleted = false
             )
 
+            val cachedProjects = timesmithRepository.getCachedProjects()
+            val cachedTags = timesmithRepository.getCachedTags()
+
+            val cachedRequiredTag = cachedTags.firstOrNull {
+                it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+            }
+
+            val cachedResolvedProjectId = when {
+                initialProjectIdFromMapping != null &&
+                        cachedProjects.any { it.id == initialProjectIdFromMapping } -> initialProjectIdFromMapping
+                else -> null
+            }
+
+            val cachedResolvedTagIds = initialUserTagIdsFromMapping
+                .filter { selectedId -> cachedTags.any { it.id == selectedId } }
+                .toMutableSet()
+                .apply {
+                    if (cachedRequiredTag != null) add(cachedRequiredTag.id)
+                }
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    availableProjects = cachedProjects,
+                    availableTags = ensureRequiredTagListed(cachedTags, cachedRequiredTag),
+                    selectedProjectId = cachedResolvedProjectId,
+                    selectedTagIds = cachedResolvedTagIds,
+                    requiredTagId = cachedRequiredTag?.id,
+                    errorMessage = null
+                )
+            }
+
             runCatching {
                 timesmithRepository.refreshProjects(force = false)
                 timesmithRepository.refreshTags(force = false)
-            }.onSuccess {
-                _uiState.update {
-                    it.copy(isLoading = false)
+
+                val refreshedProjects = timesmithRepository.getCachedProjects()
+                val refreshedTags = timesmithRepository.getCachedTags()
+
+                refreshedProjects to refreshedTags
+            }.onSuccess { (projects, tags) ->
+                val requiredTag = tags.firstOrNull {
+                    it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
                 }
-            }.onFailure { throwable ->
+
+                val resolvedProjectId = when {
+                    initialProjectIdFromMapping != null && projects.any { it.id == initialProjectIdFromMapping } ->
+                        initialProjectIdFromMapping
+                    else -> null
+                }
+
+                val resolvedTagIds = initialUserTagIdsFromMapping
+                    .filter { selectedId -> tags.any { it.id == selectedId } }
+                    .toMutableSet()
+                    .apply {
+                        if (requiredTag != null) add(requiredTag.id)
+                    }
+
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        errorMessage = throwable.message ?: "Failed to load Timesmith data"
+                        availableProjects = projects,
+                        availableTags = ensureRequiredTagListed(tags, requiredTag),
+                        selectedProjectId = resolvedProjectId,
+                        selectedTagIds = resolvedTagIds,
+                        requiredTagId = requiredTag?.id,
+                        errorMessage = null
                     )
+                }
+            }.onFailure { throwable ->
+                if (cachedProjects.isEmpty() && cachedTags.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = throwable.message ?: "Failed to load Timesmith data"
+                        )
+                    }
                 }
             }
         }

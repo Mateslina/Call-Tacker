@@ -4,10 +4,12 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.navigation.Route
+import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import cz.cvut.fit.calltracker.features.timetracking.CallTimeEntryMappingUpdater
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -18,12 +20,14 @@ import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import retrofit2.HttpException
 
 @HiltViewModel
 class TimeEntryEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val timesmithRepository: TimesmithRepository,
-    private val callTimeEntryMappingUpdater: CallTimeEntryMappingUpdater
+    private val callTimeEntryMappingUpdater: CallTimeEntryMappingUpdater,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val entryId: String =
@@ -41,6 +45,7 @@ class TimeEntryEditViewModel @Inject constructor(
     private var hasHydratedForm = false
 
     init {
+        observeNetworkStatus()
         observeCachedData()
         load()
     }
@@ -50,16 +55,20 @@ class TimeEntryEditViewModel @Inject constructor(
             _uiState.update {
                 it.copy(
                     isLoading = false,
-                    errorMessage = "Chybí ID time entry."
+                    errorMessage = "Missing time entry id."
                 )
             }
             return
         }
 
+        val hasCachedData = _uiState.value.description.isNotBlank() ||
+                _uiState.value.startTime.isNotBlank() ||
+                _uiState.value.endTime.isNotBlank()
+
         viewModelScope.launch {
             _uiState.update {
                 it.copy(
-                    isLoading = true,
+                    isLoading = !hasCachedData,
                     errorMessage = null,
                     savedMessage = null
                 )
@@ -74,10 +83,18 @@ class TimeEntryEditViewModel @Inject constructor(
                     timesmithRepository.getTimeEntry(entryId)
                 }
             }.onFailure { throwable ->
-                _uiState.update {
-                    it.copy(
+                _uiState.update { current ->
+                    val stillHasCachedData = current.description.isNotBlank() ||
+                            current.startTime.isNotBlank() ||
+                            current.endTime.isNotBlank()
+
+                    current.copy(
                         isLoading = false,
-                        errorMessage = throwable.message ?: "Nepodařilo se načíst detail time entry."
+                        errorMessage = if (stillHasCachedData) {
+                            mapLoadErrorMessage(throwable)
+                        } else {
+                            throwable.message ?: "Failed to load time entry detail."
+                        }
                     )
                 }
             }
@@ -87,7 +104,25 @@ class TimeEntryEditViewModel @Inject constructor(
     fun onDescriptionChanged(value: String) {
         _uiState.update {
             it.copy(
-                description = value,
+                description = value.take(DESCRIPTION_MAX_LENGTH),
+                savedMessage = null
+            )
+        }
+    }
+
+    fun onStartTimeChanged(value: String) {
+        _uiState.update {
+            it.copy(
+                startTime = value.trim(),
+                savedMessage = null
+            )
+        }
+    }
+
+    fun onEndTimeChanged(value: String) {
+        _uiState.update {
+            it.copy(
+                endTime = value.trim(),
                 savedMessage = null
             )
         }
@@ -130,10 +165,19 @@ class TimeEntryEditViewModel @Inject constructor(
 
     fun onSaveClick(onSaved: () -> Unit) {
         val state = _uiState.value
+
         if (state.entryId.isBlank()) return
+
+        if (state.startTime.isBlank()) {
+            _uiState.update {
+                it.copy(errorMessage = "Start time cannot be empty.")
+            }
+            return
+        }
+
         if (state.endTime.isBlank()) {
             _uiState.update {
-                it.copy(errorMessage = "Time entry nemá endTime a nejde upravit jako dokončená položka.")
+                it.copy(errorMessage = "End time cannot be empty.")
             }
             return
         }
@@ -170,7 +214,7 @@ class TimeEntryEditViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        savedMessage = "Time entry byla uložena."
+                        savedMessage = "Time entry saved."
                     )
                 }
                 onSaved()
@@ -178,7 +222,7 @@ class TimeEntryEditViewModel @Inject constructor(
                 _uiState.update {
                     it.copy(
                         isSaving = false,
-                        errorMessage = throwable.message ?: "Nepodařilo se uložit time entry."
+                        errorMessage = mapSaveErrorMessage(throwable)
                     )
                 }
             }
@@ -191,6 +235,16 @@ class TimeEntryEditViewModel @Inject constructor(
 
     fun onSavedMessageShown() {
         _uiState.update { it.copy(savedMessage = null) }
+    }
+
+    private fun observeNetworkStatus() {
+        viewModelScope.launch {
+            networkMonitor.observeIsOnline().collect { isOnline ->
+                _uiState.update {
+                    it.copy(isOffline = !isOnline)
+                }
+            }
+        }
     }
 
     private fun observeCachedData() {
@@ -219,6 +273,7 @@ class TimeEntryEditViewModel @Inject constructor(
                 hasHydratedForm = true
                 _uiState.value = TimeEntryEditUiState(
                     isLoading = false,
+                    isOffline = _uiState.value.isOffline,
                     entryId = entry.id,
                     description = entry.description.orEmpty(),
                     billable = entry.billable,
@@ -249,5 +304,37 @@ class TimeEntryEditViewModel @Inject constructor(
                 }
             }
         }.launchIn(viewModelScope)
+    }
+
+    private fun mapLoadErrorMessage(throwable: Throwable): String {
+        return when (throwable) {
+            is IOException -> "No internet connection. Showing cached data."
+            is HttpException -> {
+                if (throwable.code() in 500..599) {
+                    "Timesmith is temporarily unavailable."
+                } else {
+                    "Failed to refresh time entry detail."
+                }
+            }
+            else -> throwable.message ?: "Failed to load time entry detail."
+        }
+    }
+
+    private fun mapSaveErrorMessage(throwable: Throwable): String {
+        return when (throwable) {
+            is IOException -> "No internet connection. Changes were not saved."
+            is HttpException -> {
+                if (throwable.code() in 500..599) {
+                    "Timesmith is temporarily unavailable."
+                } else {
+                    "Failed to save time entry."
+                }
+            }
+            else -> throwable.message ?: "Failed to save time entry."
+        }
+    }
+
+    private companion object {
+        private const val DESCRIPTION_MAX_LENGTH = 120
     }
 }

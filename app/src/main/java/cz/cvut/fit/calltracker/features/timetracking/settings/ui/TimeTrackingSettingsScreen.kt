@@ -1,8 +1,10 @@
 package cz.cvut.fit.calltracker.features.timetracking.settings.ui
 
+import TimeTrackingSettingsUiState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -38,6 +40,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -52,6 +55,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+import cz.cvut.fit.calltracker.core.ui.TimesmithOfflineBanner
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,7 +73,7 @@ fun TimeTrackingSettingsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
         topBar = {
-            androidx.compose.material3.TopAppBar(
+            TopAppBar(
                 title = { Text("Timesmith settings") },
                 navigationIcon = {
                     IconButton(onClick = onBackClick) {
@@ -93,169 +97,176 @@ fun TimeTrackingSettingsScreen(
             )
         }
     ) { innerPadding ->
-        when {
-            state.isLoading -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding),
-                    contentAlignment = Alignment.Center
-                ) {
-                    CircularProgressIndicator()
-                }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+        ) {
+            if (state.isOffline) {
+                TimesmithOfflineBanner()
             }
 
-            else -> {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(innerPadding)
-                        .windowInsetsPadding(WindowInsets.navigationBars),
-                    contentPadding = PaddingValues(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(16.dp)
-                ) {
-                    item {
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "Výchozí projekt",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-
-                                Text(
-                                    text = "Použije se pro hovory, u kterých ještě neexistuje mapování čísla.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                ProjectDropdown(
-                                    projects = state.projects,
-                                    selectedProjectId = state.selectedProjectId,
-                                    onProjectSelected = onProjectSelected
-                                )
-                            }
-                        }
+            when {
+                state.isLoading -> {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        CircularProgressIndicator()
                     }
+                }
 
-                    item {
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
+                else -> {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .windowInsetsPadding(WindowInsets.navigationBars),
+                        contentPadding = PaddingValues(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        item {
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text(
-                                    text = "Výchozí tagy",
-                                    style = MaterialTheme.typography.titleMedium
-                                )
-
-                                Text(
-                                    text = "Tagy se přidají k hovoru, pokud číslo ještě není spárované s konkrétním projektem a tagy.",
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-
-                                if (state.tags.isEmpty()) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     Text(
-                                        text = "Žádné tagy nejsou k dispozici.",
+                                        text = "Výchozí projekt",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
+
+                                    Text(
+                                        text = "Použije se pro hovory, u kterých ještě neexistuje mapování čísla.",
                                         style = MaterialTheme.typography.bodyMedium,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
-                                } else {
-                                    TagChips(
-                                        tags = state.tags,
-                                        selectedTagIds = state.selectedTagIds,
-                                        onTagToggled = onTagToggled
+
+                                    ProjectDropdown(
+                                        projects = state.projects,
+                                        selectedProjectId = state.selectedProjectId,
+                                        onProjectSelected = onProjectSelected
                                     )
                                 }
                             }
                         }
-                    }
 
-                    item {
-                        ElevatedCard(
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                ListItem(
-                                    headlineContent = { Text("Billable by default") },
-                                    supportingContent = {
-                                        Text("Zapnuté znamená, že nové call time entries budou standardně fakturovatelné.")
-                                    },
-                                    trailingContent = {
-                                        Switch(
-                                            checked = state.billable,
-                                            onCheckedChange = onBillableChanged
-                                        )
-                                    }
-                                )
+                        item {
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text(
+                                        text = "Výchozí tagy",
+                                        style = MaterialTheme.typography.titleMedium
+                                    )
 
-                                HorizontalDivider()
+                                    Text(
+                                        text = "Tagy se přidají k hovoru, pokud číslo ještě není spárované s konkrétním projektem a tagy.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
 
-                                ListItem(
-                                    headlineContent = { Text("Automatic call sync") },
-                                    supportingContent = {
+                                    if (state.tags.isEmpty()) {
                                         Text(
-                                            "Když export hovoru selže kvůli internetu, uloží se do fronty a po připojení se automaticky odešle."
+                                            text = "Žádné tagy nejsou k dispozici.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
                                         )
-                                    },
-                                    trailingContent = {
-                                        Switch(
-                                            checked = state.automaticCallSyncEnabled,
-                                            onCheckedChange = onAutomaticCallSyncChanged
-                                        )
-                                    }
-                                )
-
-                                HorizontalDivider()
-
-                                ListItem(
-                                    headlineContent = { Text("Pending exports") },
-                                    supportingContent = {
-                                        Text(
-                                            if (state.pendingExportsCount == 0) {
-                                                "Žádné čekající exporty."
-                                            } else {
-                                                "${state.pendingExportsCount} čekajících exportů ve frontě."
-                                            }
+                                    } else {
+                                        TagChips(
+                                            tags = state.tags,
+                                            selectedTagIds = state.selectedTagIds,
+                                            onTagToggled = onTagToggled
                                         )
                                     }
-                                )
+                                }
+                            }
+                        }
 
-                                HorizontalDivider()
+                        item {
+                            ElevatedCard(
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.fillMaxWidth()) {
+                                    ListItem(
+                                        headlineContent = { Text("Billable by default") },
+                                        supportingContent = {
+                                            Text("Zapnuté znamená, že nové call time entries budou standardně fakturovatelné.")
+                                        },
+                                        trailingContent = {
+                                            Switch(
+                                                checked = state.billable,
+                                                onCheckedChange = onBillableChanged
+                                            )
+                                        }
+                                    )
 
-                                ListItem(
-                                    headlineContent = { Text("Uložení") },
-                                    supportingContent = {
-                                        Text("Nastavení se použije jako fallback pro nové hovory.")
-                                    },
-                                    trailingContent = {
-                                        Button(
-                                            onClick = onSaveClick,
-                                            enabled = !state.isSaving
-                                        ) {
-                                            if (state.isSaving) {
-                                                CircularProgressIndicator(
-                                                    modifier = Modifier.size(18.dp),
-                                                    strokeWidth = 2.dp
-                                                )
-                                            } else {
-                                                Icon(
-                                                    imageVector = Icons.Default.Check,
-                                                    contentDescription = null
-                                                )
-                                                Spacer(modifier = Modifier.size(8.dp))
-                                                Text("Uložit")
+                                    HorizontalDivider()
+
+                                    ListItem(
+                                        headlineContent = { Text("Automatic call sync") },
+                                        supportingContent = {
+                                            Text(
+                                                "Když export hovoru selže kvůli internetu, uloží se do fronty a po připojení se automaticky odešle."
+                                            )
+                                        },
+                                        trailingContent = {
+                                            Switch(
+                                                checked = state.automaticCallSyncEnabled,
+                                                onCheckedChange = onAutomaticCallSyncChanged
+                                            )
+                                        }
+                                    )
+
+                                    HorizontalDivider()
+
+                                    ListItem(
+                                        headlineContent = { Text("Pending exports") },
+                                        supportingContent = {
+                                            Text(
+                                                if (state.pendingExportsCount == 0) {
+                                                    "Žádné čekající exporty."
+                                                } else {
+                                                    "${state.pendingExportsCount} čekajících exportů ve frontě."
+                                                }
+                                            )
+                                        }
+                                    )
+
+                                    HorizontalDivider()
+
+                                    ListItem(
+                                        headlineContent = { Text("Uložení") },
+                                        supportingContent = {
+                                            Text("Nastavení se použije jako fallback pro nové hovory.")
+                                        },
+                                        trailingContent = {
+                                            Button(
+                                                onClick = onSaveClick,
+                                                enabled = !state.isSaving
+                                            ) {
+                                                if (state.isSaving) {
+                                                    CircularProgressIndicator(
+                                                        modifier = Modifier.size(18.dp),
+                                                        strokeWidth = 2.dp
+                                                    )
+                                                } else {
+                                                    Icon(
+                                                        imageVector = Icons.Default.Check,
+                                                        contentDescription = null
+                                                    )
+                                                    Spacer(modifier = Modifier.size(8.dp))
+                                                    Text("Uložit")
+                                                }
                                             }
                                         }
-                                    }
-                                )
+                                    )
+                                }
                             }
                         }
                     }
@@ -264,7 +275,6 @@ fun TimeTrackingSettingsScreen(
         }
     }
 }
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun ProjectDropdown(
@@ -330,7 +340,7 @@ private fun TagChips(
     selectedTagIds: Set<String>,
     onTagToggled: (String) -> Unit
 ) {
-    androidx.compose.foundation.layout.FlowRow(
+    FlowRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {

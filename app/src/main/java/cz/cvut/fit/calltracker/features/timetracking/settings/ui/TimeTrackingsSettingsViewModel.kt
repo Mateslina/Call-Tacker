@@ -1,7 +1,9 @@
 package cz.cvut.fit.calltracker.features.timetracking.settings.ui
 
+import TimeTrackingSettingsUiState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.settings.TimeTrackingSettings
@@ -17,13 +19,15 @@ import kotlinx.coroutines.launch
 class TimeTrackingSettingsViewModel @Inject constructor(
     private val timesmithRepository: TimesmithRepository,
     private val callExportRepository: CallExportRepository,
-    private val settings: TimeTrackingSettings
+    private val settings: TimeTrackingSettings,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TimeTrackingSettingsUiState())
     val uiState: StateFlow<TimeTrackingSettingsUiState> = _uiState.asStateFlow()
 
     init {
+        observeNetworkStatus()
         observePendingExports()
         load()
     }
@@ -38,13 +42,52 @@ class TimeTrackingSettingsViewModel @Inject constructor(
         }
     }
 
+    private fun observeNetworkStatus() {
+        viewModelScope.launch {
+            networkMonitor.observeIsOnline().collect { isOnline ->
+                _uiState.update {
+                    it.copy(isOffline = !isOnline)
+                }
+            }
+        }
+    }
+
     fun load() {
         viewModelScope.launch {
+            val hasAnyCachedData = _uiState.value.projects.isNotEmpty() || _uiState.value.tags.isNotEmpty()
+
             _uiState.update {
                 it.copy(
-                    isLoading = true,
+                    isLoading = !hasAnyCachedData,
                     errorMessage = null,
                     savedMessage = null
+                )
+            }
+
+            val cachedProjects = timesmithRepository.getCachedProjects()
+            val cachedTags = timesmithRepository.getCachedTags()
+
+            val savedProjectId = settings.getDefaultProject()
+            val savedTagIds = settings.getDefaultTags().toSet()
+            val savedBillable = settings.isDefaultBillable()
+            val automaticCallSyncEnabled = settings.isAutomaticCallSyncEnabled()
+
+            val selectedProjectId = savedProjectId
+                ?.takeIf { selectedId -> cachedProjects.any { it.id == selectedId } }
+
+            val selectedTagIds = savedTagIds
+                .filter { selectedId -> cachedTags.any { it.id == selectedId } }
+                .toSet()
+
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    projects = cachedProjects,
+                    tags = cachedTags,
+                    selectedProjectId = selectedProjectId,
+                    selectedTagIds = selectedTagIds,
+                    billable = savedBillable,
+                    automaticCallSyncEnabled = automaticCallSyncEnabled
                 )
             }
 
@@ -52,47 +95,35 @@ class TimeTrackingSettingsViewModel @Inject constructor(
                 timesmithRepository.refreshProjects(force = false)
                 timesmithRepository.refreshTags(force = false)
 
-                val projects = timesmithRepository.getCachedProjects()
-                val tags = timesmithRepository.getCachedTags()
+                val refreshedProjects = timesmithRepository.getCachedProjects()
+                val refreshedTags = timesmithRepository.getCachedTags()
 
-                val savedProjectId = settings.getDefaultProject()
-                val savedTagIds = settings.getDefaultTags().toSet()
-                val savedBillable = settings.isDefaultBillable()
-                val automaticCallSyncEnabled = settings.isAutomaticCallSyncEnabled()
+                refreshedProjects to refreshedTags
+            }.onSuccess { (projects, tags) ->
+                val refreshedSelectedProjectId = savedProjectId
+                    ?.takeIf { selectedId -> projects.any { it.id == selectedId } }
 
-                SettingsLoadResult(
-                    projects = projects,
-                    tags = tags,
-                    selectedProjectId = savedProjectId,
-                    selectedTagIds = savedTagIds,
-                    billable = savedBillable,
-                    automaticCallSyncEnabled = automaticCallSyncEnabled
-                )
-            }.onSuccess { result ->
-                val selectedProjectId = result.selectedProjectId
-                    ?.takeIf { selectedId -> result.projects.any { it.id == selectedId } }
-
-                val selectedTagIds = result.selectedTagIds
-                    .filter { selectedId -> result.tags.any { it.id == selectedId } }
+                val refreshedSelectedTagIds = savedTagIds
+                    .filter { selectedId -> tags.any { it.id == selectedId } }
                     .toSet()
 
                 _uiState.update {
                     it.copy(
                         isLoading = false,
-                        projects = result.projects,
-                        tags = result.tags,
-                        selectedProjectId = selectedProjectId,
-                        selectedTagIds = selectedTagIds,
-                        billable = result.billable,
-                        automaticCallSyncEnabled = result.automaticCallSyncEnabled
+                        projects = projects,
+                        tags = tags,
+                        selectedProjectId = refreshedSelectedProjectId,
+                        selectedTagIds = refreshedSelectedTagIds
                     )
                 }
             }.onFailure { throwable ->
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        errorMessage = throwable.message ?: "Nepodařilo se načíst Timesmith settings."
-                    )
+                if (cachedProjects.isEmpty() && cachedTags.isEmpty()) {
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            errorMessage = throwable.message ?: "Nepodařilo se načíst Timesmith settings."
+                        )
+                    }
                 }
             }
         }

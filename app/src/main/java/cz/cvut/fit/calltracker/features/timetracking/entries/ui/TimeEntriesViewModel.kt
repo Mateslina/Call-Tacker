@@ -2,12 +2,15 @@ package cz.cvut.fit.calltracker.features.timetracking.entries.ui
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
@@ -17,7 +20,8 @@ import retrofit2.HttpException
 
 @HiltViewModel
 class TimeEntriesViewModel @Inject constructor(
-    private val timesmithRepository: TimesmithRepository
+    private val timesmithRepository: TimesmithRepository,
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(
@@ -25,14 +29,25 @@ class TimeEntriesViewModel @Inject constructor(
             isLoading = true
         )
     )
-    val uiState = _uiState
+    val uiState: StateFlow<TimeEntriesUiState> = _uiState.asStateFlow()
 
     private var observeJob: Job? = null
     private var isLoadMoreInProgress = false
 
     init {
+        observeNetworkStatus()
         observeCachedData()
         refresh()
+    }
+
+    private fun observeNetworkStatus() {
+        viewModelScope.launch {
+            networkMonitor.observeIsOnline().collect { isOnline ->
+                _uiState.update {
+                    it.copy(isOffline = !isOnline)
+                }
+            }
+        }
     }
 
     fun onSearchQueryChanged(value: String) {
@@ -62,16 +77,31 @@ class TimeEntriesViewModel @Inject constructor(
                 timesmithRepository.refreshProjects(force = false)
                 timesmithRepository.refreshTags(force = false)
                 timesmithRepository.refreshTrackedTimeEntries(force = false)
-            }.onFailure { throwable ->
-                val mapped = mapLoadError(throwable)
+            }.onSuccess {
                 _uiState.update {
                     it.copy(
                         isLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
-                        errorTitle = mapped.title,
-                        errorDescription = mapped.description,
-                        errorMessage = mapped.message
+                        canLoadMore = timesmithRepository.canLoadMoreTrackedTimeEntries()
+                    )
+                }
+            }.onFailure { throwable ->
+                val mapped = mapLoadError(throwable)
+
+                _uiState.update { current ->
+                    val hasCachedData = current.entries.isNotEmpty() ||
+                            current.projects.isNotEmpty() ||
+                            current.tags.isNotEmpty()
+
+                    current.copy(
+                        isLoading = false,
+                        isRefreshing = false,
+                        isLoadingMore = false,
+                        errorTitle = if (hasCachedData) null else mapped.title,
+                        errorDescription = if (hasCachedData) null else mapped.description,
+                        errorMessage = mapped.message,
+                        canLoadMore = if (hasCachedData) current.canLoadMore else false
                     )
                 }
             }
@@ -104,14 +134,20 @@ class TimeEntriesViewModel @Inject constructor(
                 }
             }.onFailure { throwable ->
                 val mapped = mapLoadError(throwable)
-                _uiState.update {
-                    it.copy(
+
+                _uiState.update { current ->
+                    val hasCachedData = current.entries.isNotEmpty() ||
+                            current.projects.isNotEmpty() ||
+                            current.tags.isNotEmpty()
+
+                    current.copy(
                         isLoading = false,
                         isRefreshing = false,
                         isLoadingMore = false,
-                        errorTitle = mapped.title,
-                        errorDescription = mapped.description,
-                        errorMessage = mapped.message
+                        errorTitle = if (hasCachedData) null else mapped.title,
+                        errorDescription = if (hasCachedData) null else mapped.description,
+                        errorMessage = mapped.message,
+                        canLoadMore = if (hasCachedData) current.canLoadMore else false
                     )
                 }
             }

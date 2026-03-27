@@ -81,6 +81,7 @@ import cz.cvut.fit.calltracker.R
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
+import cz.cvut.fit.calltracker.core.ui.TimesmithOfflineBanner
 import cz.cvut.fit.calltracker.core.ui.theme.JetBrainsMono
 import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import java.text.Normalizer
@@ -206,113 +207,121 @@ fun TimeEntriesScreen(
             SnackbarHost(hostState = snackbarHostState)
         }
     ) { innerPadding ->
-        PullToRefreshBox(
-            isRefreshing = state.isRefreshing,
-            onRefresh = onRefresh,
+        Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
                 .padding(contentPadding)
         ) {
-            when {
-                state.isLoading && state.entries.isEmpty() -> {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator()
-                    }
-                }
+            if (state.isOffline) {
+                TimesmithOfflineBanner()
+            }
 
-                state.errorTitle != null && state.entries.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        TimeEntriesErrorState(
-                            title = state.errorTitle,
-                            description = state.errorDescription.orEmpty(),
-                            onRetry = onRetry
-                        )
+            PullToRefreshBox(
+                isRefreshing = state.isRefreshing,
+                onRefresh = onRefresh,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                when {
+                    state.isLoading && state.entries.isEmpty() -> {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            CircularProgressIndicator()
+                        }
                     }
-                }
 
-                state.entries.isEmpty() -> {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        EmptyTimeEntriesState()
-                    }
-                }
-
-                else -> {
-                    LazyColumn(
-                        state = listState,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 16.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        item(key = "top_section") {
-                            TimeEntriesTopSection(
-                                searchQuery = state.searchQuery,
-                                onSearchQueryChanged = onSearchQueryChanged,
-                                onOpenSettings = onOpenSettings
+                    state.errorTitle != null && state.entries.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            TimeEntriesErrorState(
+                                title = state.errorTitle,
+                                description = state.errorDescription.orEmpty(),
+                                onRetry = onRetry
                             )
                         }
+                    }
 
-                        if (visibleSections.isEmpty()) {
-                            item(key = "empty_search") {
-                                EmptySearchState(
-                                    query = state.searchQuery
+                    state.entries.isEmpty() -> {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(16.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            EmptyTimeEntriesState()
+                        }
+                    }
+
+                    else -> {
+                        LazyColumn(
+                            state = listState,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .windowInsetsPadding(WindowInsets.navigationBars)
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            item(key = "top_section") {
+                                TimeEntriesTopSection(
+                                    searchQuery = state.searchQuery,
+                                    onSearchQueryChanged = onSearchQueryChanged,
+                                    onOpenSettings = onOpenSettings
                                 )
                             }
-                        } else {
-                            visibleSections.forEach { section ->
-                                item(key = "header_${section.title}") {
-                                    Text(
-                                        text = section.title,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
+
+                            if (visibleSections.isEmpty()) {
+                                item(key = "empty_search") {
+                                    EmptySearchState(
+                                        query = state.searchQuery
                                     )
                                 }
+                            } else {
+                                visibleSections.forEach { section ->
+                                    item(key = "header_${section.title}") {
+                                        Text(
+                                            text = section.title,
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
+                                        )
+                                    }
 
-                                items(
-                                    items = section.items,
-                                    key = { it.key }
-                                ) { group ->
-                                    val isExpanded = expandedGroups[group.key] == true
+                                    items(
+                                        items = section.items,
+                                        key = { it.key }
+                                    ) { group ->
+                                        val isExpanded = expandedGroups[group.key] == true
 
-                                    GroupedTimeEntryCard(
-                                        group = group,
-                                        isExpanded = isExpanded,
-                                        onToggleExpanded = {
-                                            expandedGroups[group.key] = !isExpanded
-                                        },
-                                        onEntryClick = { entryId ->
-                                            onOpenEntry(entryId)
+                                        GroupedTimeEntryCard(
+                                            group = group,
+                                            isExpanded = isExpanded,
+                                            onToggleExpanded = {
+                                                expandedGroups[group.key] = !isExpanded
+                                            },
+                                            onEntryClick = { entryId ->
+                                                onOpenEntry(entryId)
+                                            }
+                                        )
+                                    }
+                                }
+
+                                if (state.isLoadingMore) {
+                                    item(key = "loading_more_footer") {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(vertical = 16.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            CircularProgressIndicator()
                                         }
-                                    )
-                                }
-                            }
-
-                            if (state.isLoadingMore) {
-                                item(key = "loading_more_footer") {
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(vertical = 16.dp),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        CircularProgressIndicator()
                                     }
                                 }
                             }
@@ -323,7 +332,6 @@ fun TimeEntriesScreen(
         }
     }
 }
-
 @Composable
 private fun TimeEntriesTopSection(
     searchQuery: String,

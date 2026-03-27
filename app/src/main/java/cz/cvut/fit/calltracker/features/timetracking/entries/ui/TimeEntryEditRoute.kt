@@ -36,6 +36,8 @@ fun TimeEntryEditRoute(
         onBackClick = onBackClick,
         onRetryClick = viewModel::load,
         onDescriptionChanged = viewModel::onDescriptionChanged,
+        onStartTimeChanged = viewModel::onStartTimeChanged,
+        onEndTimeChanged = viewModel::onEndTimeChanged,
         onProjectSelected = viewModel::onProjectSelected,
         onTagToggled = viewModel::onTagToggled,
         onBillableChanged = viewModel::onBillableChanged,
