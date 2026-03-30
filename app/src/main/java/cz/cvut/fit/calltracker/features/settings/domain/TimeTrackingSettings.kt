@@ -45,4 +45,19 @@ class TimeTrackingSettings @Inject constructor(
     fun setTimeEntryTitleMode(mode: TimeEntryTitleMode) {
         store.setTimeEntryTitleMode(mode)
     }
+
+    fun setTimesmithAccount(
+        name: String?,
+        email: String?
+    ) {
+        store.setTimesmithAccount(name = name, email = email)
+    }
+
+    fun getTimesmithUserName(): String? = store.getTimesmithUserName()
+
+    fun getTimesmithUserEmail(): String? = store.getTimesmithUserEmail()
+
+    fun clearTimesmithAccount() {
+        store.clearTimesmithAccount()
+    }
 }

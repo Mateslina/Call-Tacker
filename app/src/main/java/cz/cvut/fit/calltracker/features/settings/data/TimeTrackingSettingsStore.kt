@@ -92,6 +92,31 @@ class TimeTrackingSettingsStore @Inject constructor(
         } ?: TimeEntryTitleMode.BOTH
     }
 
+    fun setTimesmithAccount(
+        name: String?,
+        email: String?
+    ) {
+        prefs.edit()
+            .putString(KEY_TIMESMITH_USER_NAME, name?.trim()?.takeIf { it.isNotBlank() })
+            .putString(KEY_TIMESMITH_USER_EMAIL, email?.trim()?.takeIf { it.isNotBlank() })
+            .apply()
+    }
+
+    fun getTimesmithUserName(): String? {
+        return prefs.getString(KEY_TIMESMITH_USER_NAME, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun getTimesmithUserEmail(): String? {
+        return prefs.getString(KEY_TIMESMITH_USER_EMAIL, null)?.takeIf { it.isNotBlank() }
+    }
+
+    fun clearTimesmithAccount() {
+        prefs.edit()
+            .remove(KEY_TIMESMITH_USER_NAME)
+            .remove(KEY_TIMESMITH_USER_EMAIL)
+            .apply()
+    }
+
     private fun <T> observePreference(readValue: () -> T): Flow<T> {
         return callbackFlow {
             trySend(readValue())
@@ -117,5 +142,7 @@ class TimeTrackingSettingsStore @Inject constructor(
         private const val KEY_AUTOMATIC_CALL_SYNC_ENABLED = "automatic_call_sync_enabled"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private const val KEY_TIME_ENTRY_TITLE_MODE = "time_entry_title_mode"
+        private const val KEY_TIMESMITH_USER_NAME = "timesmith_user_name"
+        private const val KEY_TIMESMITH_USER_EMAIL = "timesmith_user_email"
     }
 }

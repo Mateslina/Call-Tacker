@@ -186,10 +186,8 @@ fun AppNav() {
                         )
                     },
                     onOpenSettings = {
-                        if (repo.isLoggedIn()) {
-                            navController.navigate(Route.TimeTrackingSettings.route)
-                        } else {
-                            navController.navigate(Route.TimesmithAuth.route)
+                        navController.navigate(Route.TimeTrackingSettings.route) {
+                            launchSingleTop = true
                         }
                     }
                 )

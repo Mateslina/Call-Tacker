@@ -6,17 +6,20 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ExitToApp
+import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
@@ -49,13 +52,19 @@ import cz.cvut.fit.calltracker.core.ui.components.TimesmithTagSelectionSection
 import cz.cvut.fit.calltracker.features.settings.domain.AppThemeMode
 import cz.cvut.fit.calltracker.features.settings.domain.TimeEntryTitleMode
 import cz.cvut.fit.calltracker.features.settings.presentation.TimeTrackingSettingsUiState
+import cz.cvut.fit.calltracker.features.timetracking.auth.presentation.TimesmithAuthUiState
+import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthScreen
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TimeTrackingSettingsScreen(
     state: TimeTrackingSettingsUiState,
+    authState: TimesmithAuthUiState,
     snackbarHostState: SnackbarHostState,
+    showLoginForm: Boolean,
+    onShowLoginFormChanged: (Boolean) -> Unit,
     onBackClick: () -> Unit,
+    onLoginOverlayBackClick: () -> Unit,
     onProjectSelected: (String?) -> Unit,
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
@@ -65,8 +74,28 @@ fun TimeTrackingSettingsScreen(
     onLogoutClick: () -> Unit,
     onClearCacheClick: () -> Unit,
     onOpenAppSettings: () -> Unit,
-    onRefreshMetadataClick: () -> Unit
+    onRefreshMetadataClick: () -> Unit,
+    onLoginEmailChanged: (String) -> Unit,
+    onLoginPasswordChanged: (String) -> Unit,
+    onLoginPasswordVisibilityToggle: () -> Unit,
+    onLoginClick: () -> Unit,
+    onLoginErrorDismiss: () -> Unit
 ) {
+    if (showLoginForm) {
+        TimesmithAuthScreen(
+            state = authState,
+            contentPadding = PaddingValues(0.dp),
+            showTopBar = true,
+            onBackClick = onLoginOverlayBackClick,
+            onEmailChange = onLoginEmailChanged,
+            onPasswordChange = onLoginPasswordChanged,
+            onPasswordVisibilityToggle = onLoginPasswordVisibilityToggle,
+            onLoginClick = onLoginClick,
+            onDismissError = onLoginErrorDismiss
+        )
+        return
+    }
+
     val showLogoutDialog = remember { mutableStateOf(false) }
     val showClearCacheDialog = remember { mutableStateOf(false) }
 
@@ -169,45 +198,41 @@ fun TimeTrackingSettingsScreen(
                             title = "Defaults",
                             description = "Used as fallback values when there is no saved number mapping yet."
                         ) {
-                            TimesmithProjectSelectionSection(
-                                selectedProjectId = state.selectedProjectId,
-                                projects = state.projects,
-                                onProjectSelected = onProjectSelected,
-                                title = "Default project",
-                                noProjectLabel = "No project",
-                                searchPlaceholder = "Search projects",
-                                emptyMessage = if (state.isLoggedInToTimesmith) {
-                                    "No matching projects."
-                                } else {
-                                    "Sign in to Timesmith to load projects."
-                                },
-                                onRefreshClick = if (state.isLoggedInToTimesmith) {
-                                    onRefreshMetadataClick
-                                } else {
-                                    null
-                                },
-                                isRefreshing = state.isRefreshingMetadata
-                            )
-
-                            if (state.tags.isEmpty()) {
-                                Text(
-                                    text = if (state.isLoggedInToTimesmith) {
-                                        "No tags available."
-                                    } else {
-                                        "Sign in to Timesmith to load tags."
-                                    },
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 12.dp)
+                            if (state.isLoggedInToTimesmith) {
+                                TimesmithProjectSelectionSection(
+                                    selectedProjectId = state.selectedProjectId,
+                                    projects = state.projects,
+                                    onProjectSelected = onProjectSelected,
+                                    title = "Default project",
+                                    noProjectLabel = "No project",
+                                    searchPlaceholder = "Search projects",
+                                    emptyMessage = "No matching projects.",
+                                    onRefreshClick = onRefreshMetadataClick,
+                                    isRefreshing = state.isRefreshingMetadata
                                 )
+
+                                if (state.tags.isEmpty()) {
+                                    Text(
+                                        text = "No tags available.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(top = 12.dp)
+                                    )
+                                } else {
+                                    TimesmithTagSelectionSection(
+                                        selectedTagIds = state.selectedTagIds,
+                                        tags = state.tags,
+                                        onTagToggled = onTagToggled,
+                                        title = "Default tags",
+                                        searchPlaceholder = "Search tags",
+                                        emptyMessage = "No matching tags."
+                                    )
+                                }
                             } else {
-                                TimesmithTagSelectionSection(
-                                    selectedTagIds = state.selectedTagIds,
-                                    tags = state.tags,
-                                    onTagToggled = onTagToggled,
-                                    title = "Default tags",
-                                    searchPlaceholder = "Search tags",
-                                    emptyMessage = "No matching tags."
+                                Text(
+                                    text = "Log in to Timesmith to load your projects and tags.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
                         }
@@ -356,6 +381,7 @@ fun TimeTrackingSettingsScreen(
                                                 imageVector = Icons.Default.OpenInNew,
                                                 contentDescription = null
                                             )
+                                            Spacer(modifier = Modifier.size(8.dp))
                                             Text("Open")
                                         }
                                     }
@@ -385,9 +411,9 @@ fun TimeTrackingSettingsScreen(
                                     }
                                 )
 
-                                if (state.isLoggedInToTimesmith) {
-                                    HorizontalDivider()
+                                HorizontalDivider()
 
+                                if (state.isLoggedInToTimesmith) {
                                     ListItem(
                                         headlineContent = { Text("Sign out") },
                                         supportingContent = {
@@ -401,7 +427,27 @@ fun TimeTrackingSettingsScreen(
                                                     imageVector = Icons.Default.ExitToApp,
                                                     contentDescription = null
                                                 )
+                                                Spacer(modifier = Modifier.size(8.dp))
                                                 Text("Sign out")
+                                            }
+                                        }
+                                    )
+                                } else {
+                                    ListItem(
+                                        headlineContent = { Text("Log in") },
+                                        supportingContent = {
+                                            Text("Connect Timesmith on this device.")
+                                        },
+                                        trailingContent = {
+                                            OutlinedButton(
+                                                onClick = { onShowLoginFormChanged(true) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.Login,
+                                                    contentDescription = null
+                                                )
+                                                Spacer(modifier = Modifier.size(8.dp))
+                                                Text("Log in")
                                             }
                                         }
                                     )
@@ -426,6 +472,7 @@ fun TimeTrackingSettingsScreen(
                                                 imageVector = Icons.Default.CleaningServices,
                                                 contentDescription = null
                                             )
+                                            Spacer(modifier = Modifier.size(8.dp))
                                             Text("Clear")
                                         }
                                     }
@@ -448,20 +495,19 @@ private fun SectionCard(
     ElevatedCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            content = {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                content()
-            }
-        )
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleMedium
+            )
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            content()
+        }
     }
 }
 

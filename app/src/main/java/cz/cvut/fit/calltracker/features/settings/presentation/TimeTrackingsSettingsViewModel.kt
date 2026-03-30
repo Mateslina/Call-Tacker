@@ -77,6 +77,8 @@ class TimeTrackingSettingsViewModel @Inject constructor(
                 it.copy(
                     isLoading = false,
                     isLoggedInToTimesmith = isLoggedIn,
+                    timesmithUserName = if (isLoggedIn) settings.getTimesmithUserName() else null,
+                    timesmithUserEmail = if (isLoggedIn) settings.getTimesmithUserEmail() else null,
                     projects = cachedProjects,
                     tags = cachedTags,
                     selectedProjectId = savedProjectId,
@@ -91,31 +93,7 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             }
 
             if (!isLoggedIn) {
-                _uiState.update {
-                    it.copy(
-                        timesmithUserName = null,
-                        timesmithUserEmail = null
-                    )
-                }
-                return@launch
-            }
-
-            runCatching {
-                timesmithRepository.getCurrentUser()
-            }.onSuccess { user ->
-                _uiState.update {
-                    it.copy(
-                        isLoggedInToTimesmith = true,
-                        timesmithUserName = user.name,
-                        timesmithUserEmail = user.email
-                    )
-                }
-            }.onFailure { throwable ->
-                _uiState.update {
-                    it.copy(
-                        errorMessage = throwable.message ?: "Failed to load Timesmith account data."
-                    )
-                }
+                settings.clearTimesmithAccount()
             }
         }
     }
@@ -214,6 +192,7 @@ class TimeTrackingSettingsViewModel @Inject constructor(
         viewModelScope.launch {
             runCatching {
                 timesmithRepository.logout()
+                settings.clearTimesmithAccount()
             }.onSuccess {
                 _uiState.update {
                     it.copy(

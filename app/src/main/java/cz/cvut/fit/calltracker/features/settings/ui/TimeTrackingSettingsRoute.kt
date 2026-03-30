@@ -1,30 +1,37 @@
 package cz.cvut.fit.calltracker.features.settings.ui
 
-import android.content.Context
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalContext
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.compose.material3.SnackbarHostState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.features.settings.presentation.TimeTrackingSettingsViewModel
+import cz.cvut.fit.calltracker.features.timetracking.auth.presentation.TimesmithAuthViewModel
 
 @Composable
 fun TimeTrackingSettingsRoute(
     onBackClick: () -> Unit,
-    viewModel: TimeTrackingSettingsViewModel = hiltViewModel()
+    viewModel: TimeTrackingSettingsViewModel = hiltViewModel(),
+    authViewModel: TimesmithAuthViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val snackbarHostState = remember { SnackbarHostState() }
+
     val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val authState by authViewModel.uiState.collectAsStateWithLifecycle()
+
+    var showLoginForm by remember { mutableStateOf(false) }
 
     LaunchedEffect(state.errorMessage) {
         val message = state.errorMessage ?: return@LaunchedEffect
@@ -36,6 +43,19 @@ fun TimeTrackingSettingsRoute(
         val message = state.message ?: return@LaunchedEffect
         snackbarHostState.showSnackbar(message)
         viewModel.onMessageShown()
+    }
+
+    LaunchedEffect(authState.isLoggedIn, state.isLoggedInToTimesmith) {
+        if (authState.isLoggedIn && !state.isLoggedInToTimesmith) {
+            showLoginForm = false
+            viewModel.load()
+        }
+    }
+
+    LaunchedEffect(state.isLoggedInToTimesmith) {
+        if (state.isLoggedInToTimesmith) {
+            showLoginForm = false
+        }
     }
 
     DisposableEffect(lifecycleOwner) {
@@ -54,17 +74,30 @@ fun TimeTrackingSettingsRoute(
 
     TimeTrackingSettingsScreen(
         state = state,
+        authState = authState,
         snackbarHostState = snackbarHostState,
+        showLoginForm = showLoginForm,
+        onShowLoginFormChanged = { showLoginForm = it },
         onBackClick = onBackClick,
+        onLoginOverlayBackClick = { showLoginForm = false },
         onProjectSelected = viewModel::onProjectSelected,
         onTagToggled = viewModel::onTagToggled,
         onBillableChanged = viewModel::onBillableChanged,
         onAutomaticCallSyncChanged = viewModel::onAutomaticCallSyncChanged,
         onAppThemeModeChanged = viewModel::onAppThemeModeChanged,
         onTimeEntryTitleModeChanged = viewModel::onTimeEntryTitleModeChanged,
-        onLogoutClick = viewModel::onLogoutClick,
+        onLogoutClick = {
+            showLoginForm = false
+            authViewModel.onLoggedOut()
+            viewModel.onLogoutClick()
+        },
         onClearCacheClick = viewModel::onClearCacheClick,
         onOpenAppSettings = { openAppSettings(context) },
-        onRefreshMetadataClick = viewModel::refreshMetadata
+        onRefreshMetadataClick = viewModel::refreshMetadata,
+        onLoginEmailChanged = authViewModel::onEmailChange,
+        onLoginPasswordChanged = authViewModel::onPasswordChange,
+        onLoginPasswordVisibilityToggle = authViewModel::onPasswordVisibilityToggle,
+        onLoginClick = authViewModel::login,
+        onLoginErrorDismiss = authViewModel::clearError
     )
 }

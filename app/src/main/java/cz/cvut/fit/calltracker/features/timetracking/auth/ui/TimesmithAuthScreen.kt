@@ -64,7 +64,8 @@ fun TimesmithAuthContent(
     onPasswordChange: (String) -> Unit,
     onPasswordVisibilityToggle: () -> Unit,
     onLoginClick: () -> Unit,
-    autoFocusEmail: Boolean = true
+    autoFocusEmail: Boolean = true,
+    expandToFullHeight: Boolean = true
 ) {
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
@@ -111,7 +112,13 @@ fun TimesmithAuthContent(
 
     Box(
         modifier = modifier
-            .fillMaxSize()
+            .then(
+                if (expandToFullHeight) {
+                    Modifier.fillMaxSize()
+                } else {
+                    Modifier.fillMaxWidth()
+                }
+            )
             .navigationBarsPadding()
             .imePadding()
             .verticalScroll(scrollState)
@@ -312,7 +319,9 @@ fun TimesmithAuthScreen(
                 onPasswordChange(it)
             },
             onPasswordVisibilityToggle = onPasswordVisibilityToggle,
-            onLoginClick = onLoginClick
+            onLoginClick = onLoginClick,
+            autoFocusEmail = true,
+            expandToFullHeight = true
         )
     }
 }

@@ -102,6 +102,19 @@ class TimesmithAuthViewModel @Inject constructor(
         }
     }
 
+    fun onLoggedOut() {
+        _uiState.update {
+            TimesmithAuthUiState(
+                email = it.email,
+                isPasswordVisible = it.isPasswordVisible,
+                isLoggedIn = false,
+                isLoading = false,
+                password = "",
+                error = null
+            )
+        }
+    }
+
     fun clearError() {
         _uiState.update {
             it.copy(error = null)
