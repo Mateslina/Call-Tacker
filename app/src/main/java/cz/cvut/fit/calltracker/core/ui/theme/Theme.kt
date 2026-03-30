@@ -8,28 +8,102 @@ import androidx.compose.material3.dynamicDarkColorScheme
 import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 
 private val DarkColorScheme = darkColorScheme(
+    primary = DarkWhite,
+    onPrimary = DarkBlack,
+    primaryContainer = DarkSurfaceAlt,
+    onPrimaryContainer = DarkOnBackground,
+
+    secondary = DarkOnSurface,
+    onSecondary = DarkBlack,
+    secondaryContainer = DarkSurfaceAlt,
+    onSecondaryContainer = DarkOnBackground,
+
+    tertiary = DarkOnSurfaceVariant,
+    onTertiary = DarkBlack,
+    tertiaryContainer = DarkSurfaceAlt2,
+    onTertiaryContainer = DarkOnBackground,
+
     background = DarkBackground,
-    surface = DarkSurface,
     onBackground = DarkOnBackground,
+
+    surface = DarkSurface,
     onSurface = DarkOnSurface,
-    outline = DarkOutline
+    surfaceVariant = DarkSurfaceAlt,
+    onSurfaceVariant = DarkOnSurfaceVariant,
+
+    surfaceContainer = DarkSurface,
+    surfaceContainerLow = DarkSurface,
+    surfaceContainerLowest = DarkBackground,
+    surfaceContainerHigh = DarkSurfaceAlt,
+    surfaceContainerHighest = DarkSurfaceAlt2,
+
+    outline = DarkOutline,
+    outlineVariant = DarkOutlineSoft,
+    inverseSurface = DarkOnBackground,
+    inverseOnSurface = DarkBackground,
+    inversePrimary = DarkBlack,
+
+    error = Color(0xFFE34F4F),
+    onError = Color(0xFF0E0F11),
+
+    errorContainer = Color(0xFF1A0F10),
+    onErrorContainer = Color(0xFFE6E7E9),
+
+    scrim = Color(0x99000000)
 )
 
 private val LightColorScheme = lightColorScheme(
+    primary = LightBlack,
+    onPrimary = LightWhite,
+    primaryContainer = LightSurfaceAlt,
+    onPrimaryContainer = LightOnBackground,
+
+    secondary = LightOnSurface,
+    onSecondary = LightWhite,
+    secondaryContainer = LightSurfaceAlt,
+    onSecondaryContainer = LightOnBackground,
+
+    tertiary = LightOnSurfaceVariant,
+    onTertiary = LightWhite,
+    tertiaryContainer = LightSurfaceAlt2,
+    onTertiaryContainer = LightOnBackground,
+
     background = LightBackground,
-    surface = LightSurface,
     onBackground = LightOnBackground,
+
+    surface = LightSurface,
     onSurface = LightOnSurface,
-    outline = LightOutline
+    surfaceVariant = LightSurfaceAlt,
+    onSurfaceVariant = LightOnSurfaceVariant,
+
+    surfaceContainer = LightSurface,
+    surfaceContainerLow = LightSurface,
+    surfaceContainerLowest = LightBackground,
+    surfaceContainerHigh = LightSurfaceAlt,
+    surfaceContainerHighest = LightSurfaceAlt2,
+
+    outline = LightOutline,
+    outlineVariant = LightOutlineSoft,
+    inverseSurface = LightOnBackground,
+    inverseOnSurface = LightSurface,
+    inversePrimary = LightWhite,
+
+    error = Color(0xFFE34F4F),
+    onError = Color(0xFF0E0F11),
+
+    errorContainer = Color(0xFF1A0F10),
+    onErrorContainer = Color(0xFFE6E7E9),
+
+    scrim = Color(0x66000000)
 )
 
 @Composable
 fun CallTrackerTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
-    // Dynamic color is available on Android 12+
     dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
@@ -38,7 +112,6 @@ fun CallTrackerTheme(
             val context = LocalContext.current
             if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
         }
-
         darkTheme -> DarkColorScheme
         else -> LightColorScheme
     }

@@ -192,10 +192,11 @@ fun TimesmithTagSelectionSection(
     val requiredTag = tags.firstOrNull { it.id == requiredTagId }
     val selectedOptionalTags = tags.filter { it.id in selectedTagIds && it.id != requiredTagId }
 
-    val filteredTags = remember(tags, requiredTagId, searchQuery) {
+    val filteredTags = remember(tags, selectedTagIds, requiredTagId, searchQuery) {
         val trimmed = searchQuery.trim()
         tags.filter { tag ->
             tag.id != requiredTagId &&
+                    tag.id !in selectedTagIds &&
                     (trimmed.isBlank() || tag.name.contains(trimmed, ignoreCase = true))
         }
     }
@@ -291,7 +292,7 @@ fun TimesmithTagSelectionSection(
                             filteredTags.forEach { tag ->
                                 TimesmithTagListRow(
                                     tag = tag,
-                                    selected = tag.id in selectedTagIds,
+                                    selected = false,
                                     onClick = {
                                         onTagToggled(tag.id)
                                     }
