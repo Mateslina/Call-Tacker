@@ -131,9 +131,6 @@ class TimeEntryEditViewModel @Inject constructor(
             }
 
             runCatching {
-                timesmithRepository.refreshProjects(force = false)
-                timesmithRepository.refreshTags(force = false)
-
                 if (isGroupEdit) {
                     loadGroupSnapshot()
                 } else {
@@ -159,6 +156,61 @@ class TimeEntryEditViewModel @Inject constructor(
                         } else {
                             throwable.message ?: "Failed to load time entry detail."
                         }
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshMetadata() {
+        if (_uiState.value.isRefreshingMetadata) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRefreshingMetadata = true,
+                    errorMessage = null,
+                    savedMessage = null
+                )
+            }
+
+            runCatching {
+                timesmithRepository.refreshProjects(force = true)
+                timesmithRepository.refreshTags(force = true)
+
+                val refreshedProjects = timesmithRepository.getCachedProjects()
+                val refreshedTags = timesmithRepository.getCachedTags()
+
+                refreshedProjects to refreshedTags
+            }.onSuccess { (refreshedProjects, refreshedTags) ->
+                _uiState.update { current ->
+                    val keptProjectId = current.selectedProjectId?.takeIf { selectedId ->
+                        refreshedProjects.any { it.id == selectedId }
+                    }
+
+                    val keptTagIds = current.selectedTagIds.filterTo(mutableSetOf()) { selectedId ->
+                        refreshedTags.any { it.id == selectedId }
+                    }
+
+                    val requiredTagId = current.requiredTagId?.takeIf { requiredId ->
+                        refreshedTags.any { it.id == requiredId }
+                    }
+
+                    current.copy(
+                        isRefreshingMetadata = false,
+                        projects = refreshedProjects,
+                        tags = refreshedTags,
+                        selectedProjectId = keptProjectId,
+                        selectedTagIds = keptTagIds,
+                        requiredTagId = requiredTagId,
+                        savedMessage = "Projects and tags refreshed"
+                    )
+                }
+            }.onFailure { throwable ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshingMetadata = false,
+                        errorMessage = throwable.message ?: "Failed to refresh projects and tags."
                     )
                 }
             }

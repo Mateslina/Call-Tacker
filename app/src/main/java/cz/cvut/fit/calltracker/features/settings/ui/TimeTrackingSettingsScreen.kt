@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBars
@@ -63,7 +64,8 @@ fun TimeTrackingSettingsScreen(
     onTimeEntryTitleModeChanged: (TimeEntryTitleMode) -> Unit,
     onLogoutClick: () -> Unit,
     onClearCacheClick: () -> Unit,
-    onOpenAppSettings: () -> Unit
+    onOpenAppSettings: () -> Unit,
+    onRefreshMetadataClick: () -> Unit
 ) {
     val showLogoutDialog = remember { mutableStateOf(false) }
     val showClearCacheDialog = remember { mutableStateOf(false) }
@@ -86,7 +88,9 @@ fun TimeTrackingSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog.value = false }) {
+                TextButton(
+                    onClick = { showLogoutDialog.value = false }
+                ) {
                     Text("Cancel")
                 }
             }
@@ -111,7 +115,9 @@ fun TimeTrackingSettingsScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showClearCacheDialog.value = false }) {
+                TextButton(
+                    onClick = { showClearCacheDialog.value = false }
+                ) {
                     Text("Cancel")
                 }
             }
@@ -150,271 +156,281 @@ fun TimeTrackingSettingsScreen(
                 ) {
                     CircularProgressIndicator()
                 }
-                return@Column
-            }
-
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .windowInsetsPadding(androidx.compose.foundation.layout.WindowInsets.navigationBars),
-                contentPadding = PaddingValues(16.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
-            ) {
-                item {
-                    SectionCard(
-                        title = "Defaults",
-                        description = "Used as fallback values when there is no saved number mapping yet."
-                    ) {
-                        TimesmithProjectSelectionSection(
-                            selectedProjectId = state.selectedProjectId,
-                            projects = state.projects,
-                            onProjectSelected = onProjectSelected,
-                            title = "Default project",
-                            noProjectLabel = "No project",
-                            searchPlaceholder = "Search projects",
-                            emptyMessage = if (state.isLoggedInToTimesmith) {
-                                "No matching projects."
-                            } else {
-                                "Sign in to Timesmith to load projects."
-                            }
-                        )
-
-                        if (state.tags.isEmpty()) {
-                            Text(
-                                text = if (state.isLoggedInToTimesmith) {
-                                    "No tags available."
+            } else {
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.navigationBars),
+                    contentPadding = PaddingValues(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    item {
+                        SectionCard(
+                            title = "Defaults",
+                            description = "Used as fallback values when there is no saved number mapping yet."
+                        ) {
+                            TimesmithProjectSelectionSection(
+                                selectedProjectId = state.selectedProjectId,
+                                projects = state.projects,
+                                onProjectSelected = onProjectSelected,
+                                title = "Default project",
+                                noProjectLabel = "No project",
+                                searchPlaceholder = "Search projects",
+                                emptyMessage = if (state.isLoggedInToTimesmith) {
+                                    "No matching projects."
                                 } else {
-                                    "Sign in to Timesmith to load tags."
+                                    "Sign in to Timesmith to load projects."
                                 },
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 12.dp)
+                                onRefreshClick = if (state.isLoggedInToTimesmith) {
+                                    onRefreshMetadataClick
+                                } else {
+                                    null
+                                },
+                                isRefreshing = state.isRefreshingMetadata
                             )
-                        } else {
-                            TimesmithTagSelectionSection(
-                                selectedTagIds = state.selectedTagIds,
-                                tags = state.tags,
-                                onTagToggled = onTagToggled,
-                                title = "Default tags",
-                                searchPlaceholder = "Search tags",
-                                emptyMessage = "No matching tags."
-                            )
+
+                            if (state.tags.isEmpty()) {
+                                Text(
+                                    text = if (state.isLoggedInToTimesmith) {
+                                        "No tags available."
+                                    } else {
+                                        "Sign in to Timesmith to load tags."
+                                    },
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 12.dp)
+                                )
+                            } else {
+                                TimesmithTagSelectionSection(
+                                    selectedTagIds = state.selectedTagIds,
+                                    tags = state.tags,
+                                    onTagToggled = onTagToggled,
+                                    title = "Default tags",
+                                    searchPlaceholder = "Search tags",
+                                    emptyMessage = "No matching tags."
+                                )
+                            }
                         }
                     }
-                }
 
-                item {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                headlineContent = { Text("Billable by default") },
-                                supportingContent = {
-                                    Text("New call time entries start as billable unless a saved mapping overrides it.")
-                                },
-                                trailingContent = {
-                                    Switch(
-                                        checked = state.billable,
-                                        onCheckedChange = onBillableChanged
-                                    )
-                                }
-                            )
-
-                            HorizontalDivider()
-
-                            ListItem(
-                                headlineContent = { Text("Automatic call sync") },
-                                supportingContent = {
-                                    Text("Failed exports are queued and sent automatically when the connection is back.")
-                                },
-                                trailingContent = {
-                                    Switch(
-                                        checked = state.automaticCallSyncEnabled,
-                                        onCheckedChange = onAutomaticCallSyncChanged
-                                    )
-                                }
-                            )
-
-                            HorizontalDivider()
-
-                            ListItem(
-                                headlineContent = { Text("Pending offline exports") },
-                                supportingContent = {
-                                    Text(
-                                        if (state.pendingExportsCount == 0) {
-                                            "No calls waiting for export."
-                                        } else {
-                                            "${state.pendingExportsCount} call(s) waiting in the export queue."
-                                        }
-                                    )
-                                }
-                            )
-                        }
-                    }
-                }
-
-                item {
-                    SectionCard(
-                        title = "Time entry title",
-                        description = "Choose what is shown in generated time entry names."
-                    ) {
-                        EnumChoiceRow(
-                            title = "Contact name",
-                            selected = state.timeEntryTitleMode == TimeEntryTitleMode.CONTACT_NAME,
-                            onClick = { onTimeEntryTitleModeChanged(TimeEntryTitleMode.CONTACT_NAME) }
-                        )
-
-                        EnumChoiceRow(
-                            title = "Phone number",
-                            selected = state.timeEntryTitleMode == TimeEntryTitleMode.PHONE_NUMBER,
-                            onClick = { onTimeEntryTitleModeChanged(TimeEntryTitleMode.PHONE_NUMBER) }
-                        )
-
-                        EnumChoiceRow(
-                            title = "Both",
-                            subtitle = "Example: John Smith · +420 123 456 789",
-                            selected = state.timeEntryTitleMode == TimeEntryTitleMode.BOTH,
-                            onClick = { onTimeEntryTitleModeChanged(TimeEntryTitleMode.BOTH) }
-                        )
-                    }
-                }
-
-                item {
-                    SectionCard(
-                        title = "Appearance",
-                        description = "Applied immediately across the app."
-                    ) {
-                        ThemeChips(
-                            selected = state.appThemeMode,
-                            onSelected = onAppThemeModeChanged
-                        )
-                    }
-                }
-
-                item {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                headlineContent = { Text("Read phone state") },
-                                supportingContent = {
-                                    Text(permissionLabel(state.accessState.hasReadPhoneState))
-                                }
-                            )
-
-                            HorizontalDivider()
-
-                            ListItem(
-                                headlineContent = { Text("Read call log") },
-                                supportingContent = {
-                                    Text(permissionLabel(state.accessState.hasReadCallLog))
-                                }
-                            )
-
-                            HorizontalDivider()
-
-                            ListItem(
-                                headlineContent = { Text("Read contacts") },
-                                supportingContent = {
-                                    Text(permissionLabel(state.accessState.hasReadContacts))
-                                }
-                            )
-
-                            HorizontalDivider()
-
-                            ListItem(
-                                headlineContent = { Text("Notifications") },
-                                supportingContent = {
-                                    Text(permissionLabel(state.accessState.hasPostNotifications))
-                                }
-                            )
-
-                            HorizontalDivider()
-
-                            ListItem(
-                                headlineContent = { Text("Open app settings") },
-                                supportingContent = {
-                                    Text("Grant or revoke permissions in the Android system settings.")
-                                },
-                                trailingContent = {
-                                    OutlinedButton(onClick = onOpenAppSettings) {
-                                        Icon(
-                                            imageVector = Icons.Default.OpenInNew,
-                                            contentDescription = null
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ListItem(
+                                    headlineContent = { Text("Billable by default") },
+                                    supportingContent = {
+                                        Text("New call time entries start as billable unless a saved mapping overrides it.")
+                                    },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = state.billable,
+                                            onCheckedChange = onBillableChanged
                                         )
-                                        Text("Open")
                                     }
-                                }
-                            )
-                        }
-                    }
-                }
+                                )
 
-                item {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                headlineContent = { Text("Timesmith account") },
-                                supportingContent = {
-                                    val line = when {
-                                        state.isLoggedInToTimesmith && !state.timesmithUserEmail.isNullOrBlank() -> {
-                                            listOfNotNull(
-                                                state.timesmithUserName?.takeIf { it.isNotBlank() },
-                                                state.timesmithUserEmail
-                                            ).joinToString("\n")
-                                        }
-
-                                        state.isLoggedInToTimesmith -> "Connected"
-                                        else -> "Not signed in"
-                                    }
-
-                                    Text(line)
-                                }
-                            )
-
-                            if (state.isLoggedInToTimesmith) {
                                 HorizontalDivider()
 
                                 ListItem(
-                                    headlineContent = { Text("Sign out") },
+                                    headlineContent = { Text("Automatic call sync") },
                                     supportingContent = {
-                                        Text("Disconnect Timesmith on this device.")
+                                        Text("Failed exports are queued and sent automatically when the connection is back.")
                                     },
                                     trailingContent = {
-                                        OutlinedButton(
-                                            onClick = { showLogoutDialog.value = true }
-                                        ) {
+                                        Switch(
+                                            checked = state.automaticCallSyncEnabled,
+                                            onCheckedChange = onAutomaticCallSyncChanged
+                                        )
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Pending offline exports") },
+                                    supportingContent = {
+                                        Text(
+                                            if (state.pendingExportsCount == 0) {
+                                                "No calls waiting for export."
+                                            } else {
+                                                "${state.pendingExportsCount} call(s) waiting in the export queue."
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        SectionCard(
+                            title = "Time entry title",
+                            description = "Choose what is shown in generated time entry names."
+                        ) {
+                            EnumChoiceRow(
+                                title = "Contact name",
+                                selected = state.timeEntryTitleMode == TimeEntryTitleMode.CONTACT_NAME,
+                                onClick = {
+                                    onTimeEntryTitleModeChanged(TimeEntryTitleMode.CONTACT_NAME)
+                                }
+                            )
+
+                            EnumChoiceRow(
+                                title = "Phone number",
+                                selected = state.timeEntryTitleMode == TimeEntryTitleMode.PHONE_NUMBER,
+                                onClick = {
+                                    onTimeEntryTitleModeChanged(TimeEntryTitleMode.PHONE_NUMBER)
+                                }
+                            )
+
+                            EnumChoiceRow(
+                                title = "Both",
+                                subtitle = "Example: John Smith · +420 123 456 789",
+                                selected = state.timeEntryTitleMode == TimeEntryTitleMode.BOTH,
+                                onClick = {
+                                    onTimeEntryTitleModeChanged(TimeEntryTitleMode.BOTH)
+                                }
+                            )
+                        }
+                    }
+
+                    item {
+                        SectionCard(
+                            title = "Appearance",
+                            description = "Applied immediately across the app."
+                        ) {
+                            ThemeChips(
+                                selected = state.appThemeMode,
+                                onSelected = onAppThemeModeChanged
+                            )
+                        }
+                    }
+
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ListItem(
+                                    headlineContent = { Text("Read phone state") },
+                                    supportingContent = {
+                                        Text(permissionLabel(state.accessState.hasReadPhoneState))
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Read call log") },
+                                    supportingContent = {
+                                        Text(permissionLabel(state.accessState.hasReadCallLog))
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Read contacts") },
+                                    supportingContent = {
+                                        Text(permissionLabel(state.accessState.hasReadContacts))
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Notifications") },
+                                    supportingContent = {
+                                        Text(permissionLabel(state.accessState.hasPostNotifications))
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Open app settings") },
+                                    supportingContent = {
+                                        Text("Grant or revoke permissions in the Android system settings.")
+                                    },
+                                    trailingContent = {
+                                        OutlinedButton(onClick = onOpenAppSettings) {
                                             Icon(
-                                                imageVector = Icons.Default.ExitToApp,
+                                                imageVector = Icons.Default.OpenInNew,
                                                 contentDescription = null
                                             )
-                                            Text("Sign out")
+                                            Text("Open")
                                         }
                                     }
                                 )
                             }
                         }
                     }
-                }
 
-                item {
-                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
-                        Column(modifier = Modifier.fillMaxWidth()) {
-                            ListItem(
-                                headlineContent = { Text("Clear local cache") },
-                                supportingContent = {
-                                    Text("Clears cached Timesmith projects, tags, and tracked entries. Your settings stay saved.")
-                                },
-                                trailingContent = {
-                                    OutlinedButton(
-                                        onClick = { showClearCacheDialog.value = true }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.CleaningServices,
-                                            contentDescription = null
-                                        )
-                                        Text("Clear")
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ListItem(
+                                    headlineContent = { Text("Timesmith account") },
+                                    supportingContent = {
+                                        val line = when {
+                                            state.isLoggedInToTimesmith && !state.timesmithUserEmail.isNullOrBlank() -> {
+                                                listOfNotNull(
+                                                    state.timesmithUserName?.takeIf { it.isNotBlank() },
+                                                    state.timesmithUserEmail
+                                                ).joinToString("\n")
+                                            }
+                                            state.isLoggedInToTimesmith -> "Connected"
+                                            else -> "Not signed in"
+                                        }
+
+                                        Text(line)
                                     }
+                                )
+
+                                if (state.isLoggedInToTimesmith) {
+                                    HorizontalDivider()
+
+                                    ListItem(
+                                        headlineContent = { Text("Sign out") },
+                                        supportingContent = {
+                                            Text("Disconnect Timesmith on this device.")
+                                        },
+                                        trailingContent = {
+                                            OutlinedButton(
+                                                onClick = { showLogoutDialog.value = true }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Default.ExitToApp,
+                                                    contentDescription = null
+                                                )
+                                                Text("Sign out")
+                                            }
+                                        }
+                                    )
                                 }
-                            )
+                            }
+                        }
+                    }
+
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ListItem(
+                                    headlineContent = { Text("Clear local cache") },
+                                    supportingContent = {
+                                        Text("Clears cached Timesmith projects, tags, and tracked entries. Your settings stay saved.")
+                                    },
+                                    trailingContent = {
+                                        OutlinedButton(
+                                            onClick = { showClearCacheDialog.value = true }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.CleaningServices,
+                                                contentDescription = null
+                                            )
+                                            Text("Clear")
+                                        }
+                                    }
+                                )
+                            }
                         }
                     }
                 }

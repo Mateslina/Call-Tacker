@@ -64,6 +64,7 @@ fun TimeTrackingSettingsRoute(
         onTimeEntryTitleModeChanged = viewModel::onTimeEntryTitleModeChanged,
         onLogoutClick = viewModel::onLogoutClick,
         onClearCacheClick = viewModel::onClearCacheClick,
-        onOpenAppSettings = { openAppSettings(context) }
+        onOpenAppSettings = { openAppSettings(context) },
+        onRefreshMetadataClick = viewModel::refreshMetadata
     )
 }

@@ -144,7 +144,7 @@ class TimesmithCallExportViewModel @Inject constructor(
             val billable = mapping?.billable ?: settings.isDefaultBillable()
 
             _uiState.value = TimesmithCallExportUiState(
-                isLoading = true,
+                isLoading = false,
                 isOffline = _uiState.value.isOffline,
                 callLogId = firstCall.callLogId,
                 number = representativeNumber.orEmpty(),
@@ -197,7 +197,6 @@ class TimesmithCallExportViewModel @Inject constructor(
 
             _uiState.update {
                 it.copy(
-                    isLoading = false,
                     availableProjects = cachedProjects,
                     availableTags = ensureRequiredTagListed(cachedTags, cachedRequiredTag),
                     selectedProjectId = cachedResolvedProjectId,
@@ -206,52 +205,64 @@ class TimesmithCallExportViewModel @Inject constructor(
                     errorMessage = null
                 )
             }
+        }
+    }
+
+    fun refreshMetadata() {
+        if (_uiState.value.isRefreshingMetadata) return
+        if (_uiState.value.requiresLogin) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRefreshingMetadata = true,
+                    errorMessage = null,
+                    savedMessage = null
+                )
+            }
 
             runCatching {
-                timesmithRepository.refreshProjects(force = false)
-                timesmithRepository.refreshTags(force = false)
+                timesmithRepository.refreshProjects(force = true)
+                timesmithRepository.refreshTags(force = true)
 
                 val refreshedProjects = timesmithRepository.getCachedProjects()
                 val refreshedTags = timesmithRepository.getCachedTags()
 
                 refreshedProjects to refreshedTags
-            }.onSuccess { (projects, tags) ->
-                val requiredTag = tags.firstOrNull {
-                    it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
-                }
-
-                val resolvedProjectId = when {
-                    initialProjectIdFromMapping != null && projects.any { it.id == initialProjectIdFromMapping } ->
-                        initialProjectIdFromMapping
-                    else -> null
-                }
-
-                val resolvedTagIds = initialUserTagIdsFromMapping
-                    .filter { selectedId -> tags.any { it.id == selectedId } }
-                    .toMutableSet()
-                    .apply {
-                        if (requiredTag != null) add(requiredTag.id)
+            }.onSuccess { (refreshedProjects, refreshedTags) ->
+                _uiState.update { current ->
+                    val refreshedRequiredTag = refreshedTags.firstOrNull {
+                        it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
                     }
 
-                _uiState.update {
-                    it.copy(
-                        isLoading = false,
-                        availableProjects = projects,
-                        availableTags = ensureRequiredTagListed(tags, requiredTag),
-                        selectedProjectId = resolvedProjectId,
-                        selectedTagIds = resolvedTagIds,
-                        requiredTagId = requiredTag?.id,
-                        errorMessage = null
+                    val keptProjectId = current.selectedProjectId?.takeIf { selectedId ->
+                        refreshedProjects.any { it.id == selectedId }
+                    }
+
+                    val keptTagIds = current.selectedTagIds
+                        .filterTo(mutableSetOf()) { selectedId ->
+                            refreshedTags.any { it.id == selectedId }
+                        }
+                        .apply {
+                            refreshedRequiredTag?.id?.let(::add)
+                        }
+
+                    current.copy(
+                        isRefreshingMetadata = false,
+                        availableProjects = refreshedProjects,
+                        availableTags = ensureRequiredTagListed(refreshedTags, refreshedRequiredTag),
+                        selectedProjectId = keptProjectId,
+                        selectedTagIds = keptTagIds,
+                        requiredTagId = refreshedRequiredTag?.id,
+                        savedMessage = "Projects and tags refreshed"
                     )
                 }
             }.onFailure { throwable ->
-                if (cachedProjects.isEmpty() && cachedTags.isEmpty()) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = throwable.message ?: "Failed to load Timesmith data"
-                        )
-                    }
+                _uiState.update {
+                    it.copy(
+                        isRefreshingMetadata = false,
+                        errorMessage = throwable.message ?: "Failed to refresh projects and tags."
+                    )
                 }
             }
         }

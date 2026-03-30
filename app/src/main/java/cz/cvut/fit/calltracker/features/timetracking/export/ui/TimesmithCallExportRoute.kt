@@ -64,6 +64,7 @@ fun TimesmithCallExportRoute(
         onLoginPasswordChanged = authViewModel::onPasswordChange,
         onLoginPasswordVisibilityToggle = authViewModel::onPasswordVisibilityToggle,
         onLoginClick = authViewModel::login,
-        onLoginErrorDismiss = authViewModel::clearError
+        onLoginErrorDismiss = authViewModel::clearError,
+        onRefreshMetadataClick = viewModel::refreshMetadata
     )
 }

@@ -104,12 +104,16 @@ fun TimesmithCallExportScreen(
     onLoginPasswordChanged: (String) -> Unit,
     onLoginPasswordVisibilityToggle: () -> Unit,
     onLoginClick: () -> Unit,
-    onLoginErrorDismiss: () -> Unit
+    onLoginErrorDismiss: () -> Unit,
+    onRefreshMetadataClick: () -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
+    val actionButtonContentColor = if (darkTheme) Color.Black else Color.White
+    val actionButtonContainerColor = if (darkTheme) Color.White else Color.Black
+
     val actionButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (darkTheme) Color.White else Color.Black,
-        contentColor = if (darkTheme) Color.Black else Color.White,
+        containerColor = actionButtonContainerColor,
+        contentColor = actionButtonContentColor,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -230,7 +234,9 @@ fun TimesmithCallExportScreen(
                         TimesmithProjectSelectionSection(
                             selectedProjectId = state.selectedProjectId,
                             projects = state.availableProjects,
-                            onProjectSelected = onProjectSelected
+                            onProjectSelected = onProjectSelected,
+                            onRefreshClick = onRefreshMetadataClick,
+                            isRefreshing = state.isRefreshingMetadata
                         )
 
                         TimesmithTagSelectionSection(
@@ -245,35 +251,27 @@ fun TimesmithCallExportScreen(
                         Button(
                             onClick = onSaveClick,
                             enabled = !state.isSaving && state.selectedPendingCallsCount > 0,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(52.dp),
-                            colors = actionButtonColors,
-                            shape = RoundedCornerShape(14.dp),
-                            contentPadding = PaddingValues(horizontal = 16.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            colors = actionButtonColors
                         ) {
                             if (state.isSaving) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(20.dp),
-                                    color = if (darkTheme) Color.Black else Color.White,
-                                    strokeWidth = 2.dp
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = actionButtonContentColor
                                 )
                             } else {
                                 Text(
-                                    text = when {
-                                        state.isGroupExport && state.selectedPendingCallsCount > 0 ->
-                                            "Export ${state.selectedPendingCallsCount} calls"
-                                        state.isGroupExport ->
-                                            "No calls selected"
-                                        else ->
-                                            "Export call"
-                                    },
-                                    fontWeight = FontWeight.SemiBold
+                                    if (state.isGroupExport) {
+                                        "Export selected calls"
+                                    } else {
+                                        "Export call"
+                                    }
                                 )
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.size(8.dp))
                     }
                 }
             }

@@ -27,6 +27,8 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -55,13 +57,40 @@ private val TimesmithExpandedSectionMaxHeight = 320.dp
 
 @Composable
 fun TimesmithSectionTitle(
-    title: String
+    title: String,
+    onRefreshClick: (() -> Unit)? = null,
+    isRefreshing: Boolean = false
 ) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold
-    )
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold
+        )
+
+        if (onRefreshClick != null) {
+            IconButton(
+                onClick = onRefreshClick,
+                enabled = !isRefreshing
+            ) {
+                if (isRefreshing) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh projects and tags"
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable
@@ -72,7 +101,9 @@ fun TimesmithProjectSelectionSection(
     title: String = "Project",
     noProjectLabel: String = "No project",
     searchPlaceholder: String = "Search projects",
-    emptyMessage: String = "No matching projects."
+    emptyMessage: String = "No matching projects.",
+    onRefreshClick: (() -> Unit)? = null,
+    isRefreshing: Boolean = false
 ) {
     var expanded by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
@@ -91,7 +122,11 @@ fun TimesmithProjectSelectionSection(
     Column(
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        TimesmithSectionTitle(title = title)
+        TimesmithSectionTitle(
+            title = title,
+            onRefreshClick = onRefreshClick,
+            isRefreshing = isRefreshing
+        )
 
         TimesmithOutlinedSelectorField(
             icon = Icons.Default.BusinessCenter,

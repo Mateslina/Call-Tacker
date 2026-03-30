@@ -9,6 +9,7 @@ import cz.cvut.fit.calltracker.features.settings.domain.TimeEntryTitleMode
 data class TimeTrackingSettingsUiState(
     val isLoading: Boolean = true,
     val isOffline: Boolean = false,
+    val isRefreshingMetadata: Boolean = false,
 
     val isLoggedInToTimesmith: Boolean = false,
     val timesmithUserName: String? = null,

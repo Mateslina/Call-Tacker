@@ -30,7 +30,6 @@ fun TimeEntryEditRoute(
         viewModel.onSavedMessageShown()
     }
 
-
     TimeEntryEditScreen(
         state = state,
         snackbarHostState = snackbarHostState,
@@ -47,6 +46,7 @@ fun TimeEntryEditRoute(
         },
         onDeleteClick = {
             viewModel.onDeleteClick(onDeleted = onSaved)
-        }
+        },
+        onRefreshMetadataClick = viewModel::refreshMetadata
     )
 }

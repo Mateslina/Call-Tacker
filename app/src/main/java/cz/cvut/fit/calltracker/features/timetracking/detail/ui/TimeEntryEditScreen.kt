@@ -139,7 +139,8 @@ fun TimeEntryEditScreen(
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
     onSaveClick: () -> Unit,
-    onDeleteClick: () -> Unit
+    onDeleteClick: () -> Unit,
+    onRefreshMetadataClick: () -> Unit
 ) {
     val darkTheme = isSystemInDarkTheme()
 
@@ -338,7 +339,9 @@ fun TimeEntryEditScreen(
                         TimesmithProjectSelectionSection(
                             selectedProjectId = state.selectedProjectId,
                             projects = state.projects,
-                            onProjectSelected = onProjectSelected
+                            onProjectSelected = onProjectSelected,
+                            onRefreshClick = onRefreshMetadataClick,
+                            isRefreshing = state.isRefreshingMetadata
                         )
 
                         TimesmithTagSelectionSection(

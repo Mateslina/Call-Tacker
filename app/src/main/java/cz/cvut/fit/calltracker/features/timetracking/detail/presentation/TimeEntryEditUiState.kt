@@ -9,6 +9,7 @@ data class TimeEntryEditUiState(
     val isLoading: Boolean = false,
     val isSaving: Boolean = false,
     val isOffline: Boolean = false,
+    val isRefreshingMetadata: Boolean = false,
     val isGroupEdit: Boolean = false,
     val entryId: String = "",
     val groupEntryIds: List<String> = emptyList(),

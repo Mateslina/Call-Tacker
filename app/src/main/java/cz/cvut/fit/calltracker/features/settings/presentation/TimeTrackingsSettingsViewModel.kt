@@ -101,31 +101,70 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             }
 
             runCatching {
-                val user = runCatching { timesmithRepository.getCurrentUser() }.getOrNull()
-
-                runCatching { timesmithRepository.refreshProjects(force = false) }
-                runCatching { timesmithRepository.refreshTags(force = false) }
-
-                val refreshedProjects = timesmithRepository.getCachedProjects()
-                val refreshedTags = timesmithRepository.getCachedTags()
-
-                Triple(user?.name, user?.email, refreshedProjects to refreshedTags)
-            }.onSuccess { (name, email, pair) ->
-                val (projects, tags) = pair
-
+                timesmithRepository.getCurrentUser()
+            }.onSuccess { user ->
                 _uiState.update {
                     it.copy(
                         isLoggedInToTimesmith = true,
-                        timesmithUserName = name,
-                        timesmithUserEmail = email,
-                        projects = projects,
-                        tags = tags
+                        timesmithUserName = user.name,
+                        timesmithUserEmail = user.email
                     )
                 }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
                         errorMessage = throwable.message ?: "Failed to load Timesmith account data."
+                    )
+                }
+            }
+        }
+    }
+
+    fun refreshMetadata() {
+        if (_uiState.value.isRefreshingMetadata) return
+        if (!_uiState.value.isLoggedInToTimesmith) return
+
+        viewModelScope.launch {
+            _uiState.update {
+                it.copy(
+                    isRefreshingMetadata = true,
+                    errorMessage = null,
+                    message = null
+                )
+            }
+
+            runCatching {
+                timesmithRepository.refreshProjects(force = true)
+                timesmithRepository.refreshTags(force = true)
+
+                val refreshedProjects = timesmithRepository.getCachedProjects()
+                val refreshedTags = timesmithRepository.getCachedTags()
+
+                refreshedProjects to refreshedTags
+            }.onSuccess { (refreshedProjects, refreshedTags) ->
+                _uiState.update { current ->
+                    val keptProjectId = current.selectedProjectId?.takeIf { selectedId ->
+                        refreshedProjects.any { it.id == selectedId }
+                    }
+
+                    val keptTagIds = current.selectedTagIds.filterTo(mutableSetOf()) { selectedId ->
+                        refreshedTags.any { it.id == selectedId }
+                    }
+
+                    current.copy(
+                        isRefreshingMetadata = false,
+                        projects = refreshedProjects,
+                        tags = refreshedTags,
+                        selectedProjectId = keptProjectId,
+                        selectedTagIds = keptTagIds,
+                        message = "Projects and tags refreshed"
+                    )
+                }
+            }.onFailure { throwable ->
+                _uiState.update {
+                    it.copy(
+                        isRefreshingMetadata = false,
+                        errorMessage = throwable.message ?: "Failed to refresh projects and tags."
                     )
                 }
             }
