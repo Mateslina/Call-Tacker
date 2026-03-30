@@ -1,7 +1,8 @@
 package cz.cvut.fit.calltracker.features.settings.domain
 
-import cz.cvut.fit.calltracker.features.settings.data.TimeTrackingSettingsStore
 import javax.inject.Inject
+import kotlinx.coroutines.flow.Flow
+import cz.cvut.fit.calltracker.features.settings.data.TimeTrackingSettingsStore
 
 class TimeTrackingSettings @Inject constructor(
     private val store: TimeTrackingSettingsStore
@@ -29,5 +30,19 @@ class TimeTrackingSettings @Inject constructor(
 
     fun setAutomaticCallSyncEnabled(enabled: Boolean) {
         store.setAutomaticCallSyncEnabled(enabled)
+    }
+
+    fun getAppThemeMode(): AppThemeMode = store.getAppThemeMode()
+
+    fun setAppThemeMode(mode: AppThemeMode) {
+        store.setAppThemeMode(mode)
+    }
+
+    fun observeAppThemeMode(): Flow<AppThemeMode> = store.observeAppThemeMode()
+
+    fun getTimeEntryTitleMode(): TimeEntryTitleMode = store.getTimeEntryTitleMode()
+
+    fun setTimeEntryTitleMode(mode: TimeEntryTitleMode) {
+        store.setTimeEntryTitleMode(mode)
     }
 }

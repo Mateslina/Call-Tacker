@@ -8,6 +8,7 @@ import cz.cvut.fit.calltracker.core.timesmith.local.PendingTimesmithExportStatus
 import cz.cvut.fit.calltracker.core.timesmith.local.TimesmithPendingExportJson
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
+import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
 import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.export.model.CallExportBatchResult
@@ -23,7 +24,8 @@ class CallExportRepositoryImpl @Inject constructor(
     private val timesmithRepository: TimesmithRepository,
     private val pendingExportDao: PendingTimesmithExportDao,
     private val pendingExportJson: TimesmithPendingExportJson,
-    private val exportedCallsStore: ExportedCallsStore
+    private val exportedCallsStore: ExportedCallsStore,
+    private val settings: TimeTrackingSettings
 ) : CallExportRepository {
 
     override suspend fun exportCalls(

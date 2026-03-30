@@ -1,16 +1,23 @@
 package cz.cvut.fit.calltracker.features.settings.data
 
 import android.content.Context
+import android.content.SharedPreferences
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.channels.awaitClose
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import cz.cvut.fit.calltracker.features.settings.domain.AppThemeMode
+import cz.cvut.fit.calltracker.features.settings.domain.TimeEntryTitleMode
 
 @Singleton
 class TimeTrackingSettingsStore @Inject constructor(
     @ApplicationContext private val context: Context
 ) {
 
-    private val prefs by lazy {
+    private val prefs: SharedPreferences by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
     }
 
@@ -32,7 +39,7 @@ class TimeTrackingSettingsStore @Inject constructor(
 
     fun getDefaultTags(): List<String> {
         val raw = prefs.getString(KEY_DEFAULT_TAGS, null) ?: return emptyList()
-        return raw.split(",").filter { it.isNotBlank() }
+        return raw.split(",").map { it.trim() }.filter { it.isNotBlank() }
     }
 
     fun setDefaultBillable(billable: Boolean) {
@@ -55,11 +62,60 @@ class TimeTrackingSettingsStore @Inject constructor(
         return prefs.getBoolean(KEY_AUTOMATIC_CALL_SYNC_ENABLED, true)
     }
 
+    fun setAppThemeMode(mode: AppThemeMode) {
+        prefs.edit()
+            .putString(KEY_APP_THEME_MODE, mode.name)
+            .apply()
+    }
+
+    fun getAppThemeMode(): AppThemeMode {
+        val raw = prefs.getString(KEY_APP_THEME_MODE, AppThemeMode.SYSTEM.name)
+        return raw?.let { value ->
+            AppThemeMode.entries.firstOrNull { it.name == value }
+        } ?: AppThemeMode.SYSTEM
+    }
+
+    fun observeAppThemeMode(): Flow<AppThemeMode> {
+        return observePreference { getAppThemeMode() }
+    }
+
+    fun setTimeEntryTitleMode(mode: TimeEntryTitleMode) {
+        prefs.edit()
+            .putString(KEY_TIME_ENTRY_TITLE_MODE, mode.name)
+            .apply()
+    }
+
+    fun getTimeEntryTitleMode(): TimeEntryTitleMode {
+        val raw = prefs.getString(KEY_TIME_ENTRY_TITLE_MODE, TimeEntryTitleMode.BOTH.name)
+        return raw?.let { value ->
+            TimeEntryTitleMode.entries.firstOrNull { it.name == value }
+        } ?: TimeEntryTitleMode.BOTH
+    }
+
+    private fun <T> observePreference(readValue: () -> T): Flow<T> {
+        return callbackFlow {
+            trySend(readValue())
+
+            val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+                trySend(readValue())
+            }
+
+            prefs.registerOnSharedPreferenceChangeListener(listener)
+
+            awaitClose {
+                prefs.unregisterOnSharedPreferenceChangeListener(listener)
+            }
+        }.distinctUntilChanged()
+    }
+
     companion object {
         private const val PREFS_NAME = "time_tracking_settings"
+
         private const val KEY_DEFAULT_PROJECT = "default_project"
         private const val KEY_DEFAULT_TAGS = "default_tags"
         private const val KEY_DEFAULT_BILLABLE = "default_billable"
         private const val KEY_AUTOMATIC_CALL_SYNC_ENABLED = "automatic_call_sync_enabled"
+        private const val KEY_APP_THEME_MODE = "app_theme_mode"
+        private const val KEY_TIME_ENTRY_TITLE_MODE = "time_entry_title_mode"
     }
 }

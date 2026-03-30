@@ -240,6 +240,18 @@ fun TimeEntryEditScreen(
                             contentDescription = "Back"
                         )
                     }
+                },
+                actions = {
+                    IconButton(
+                        onClick = { showDeleteDialog = true },
+                        enabled = !state.isSaving
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Delete time entry",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
                 }
             )
         },
@@ -315,9 +327,7 @@ fun TimeEntryEditScreen(
                                 { showDatePicker = true }
                             } else {
                                 null
-                            },
-                            onDeleteClick = { showDeleteDialog = true },
-                            deleteEnabled = !state.isSaving
+                            }
                         )
 
                         BillableSection(
@@ -367,9 +377,7 @@ private fun EntryMainInfoCard(
     onDurationChanged: (Long) -> Unit,
     onEditStartClick: (() -> Unit)?,
     onEditEndClick: (() -> Unit)?,
-    onEditDateClick: (() -> Unit)?,
-    onDeleteClick: () -> Unit,
-    deleteEnabled: Boolean
+    onEditDateClick: (() -> Unit)?
 ) {
     var editSession by rememberSaveable { mutableIntStateOf(0) }
 
@@ -377,98 +385,83 @@ private fun EntryMainInfoCard(
         editSession++
     }
 
-    Box(
-        modifier = Modifier.fillMaxWidth()
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(18.dp)
     ) {
-        ElevatedCard(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(18.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                if (canEditMainFields) {
-                    InlineEditableTitle(
-                        value = title,
-                        editSession = editSession,
-                        onStartEditing = { closeInlineEditors() },
-                        onValueChange = {
-                            onDescriptionChanged(
-                                it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
-                            )
-                        }
-                    )
-
-                    InlineEditableDuration(
-                        durationSeconds = durationSeconds,
-                        editSession = editSession,
-                        onStartEditing = { closeInlineEditors() },
-                        onApply = onDurationChanged
-                    )
-                } else {
-                    StaticTitleRow(
-                        value = title,
-                        supportingText = if (itemCount > 1) "$itemCount tracked calls" else null
-                    )
-
-                    StaticDurationRow(
-                        durationSeconds = durationSeconds
-                    )
-                }
-
-                HorizontalDivider()
-
-                PickerInfoRow(
-                    icon = Icons.Default.Schedule,
-                    label = if (canEditMainFields) "Start time" else "First start",
-                    value = formatClockLabel(startTime),
-                    onEditClick = onEditStartClick?.let {
-                        {
-                            closeInlineEditors()
-                            it()
-                        }
+            if (canEditMainFields) {
+                InlineEditableTitle(
+                    value = title,
+                    editSession = editSession,
+                    onStartEditing = { closeInlineEditors() },
+                    onValueChange = {
+                        onDescriptionChanged(
+                            it.replace("\n", " ").take(DESCRIPTION_MAX_LENGTH)
+                        )
                     }
                 )
 
-                PickerInfoRow(
-                    icon = Icons.Default.AccessTime,
-                    label = if (canEditMainFields) "End time" else "Last end",
-                    value = formatClockLabel(endTime),
-                    onEditClick = onEditEndClick?.let {
-                        {
-                            closeInlineEditors()
-                            it()
-                        }
-                    }
+                InlineEditableDuration(
+                    durationSeconds = durationSeconds,
+                    editSession = editSession,
+                    onStartEditing = { closeInlineEditors() },
+                    onApply = onDurationChanged
+                )
+            } else {
+                StaticTitleRow(
+                    value = title,
+                    supportingText = if (itemCount > 1) "$itemCount tracked calls" else null
                 )
 
-                PickerInfoRow(
-                    icon = Icons.Default.CalendarToday,
-                    label = "Date",
-                    value = formatDateLabel(startTime),
-                    onEditClick = onEditDateClick?.let {
-                        {
-                            closeInlineEditors()
-                            it()
-                        }
-                    }
+                StaticDurationRow(
+                    durationSeconds = durationSeconds
                 )
             }
-        }
 
-        DeleteEntryButton(
-            enabled = deleteEnabled,
-            onClick = {
-                closeInlineEditors()
-                onDeleteClick()
-            },
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 14.dp, end = 14.dp)
-        )
+            HorizontalDivider()
+
+            PickerInfoRow(
+                icon = Icons.Default.Schedule,
+                label = if (canEditMainFields) "Start time" else "First start",
+                value = formatClockLabel(startTime),
+                onEditClick = onEditStartClick?.let {
+                    {
+                        closeInlineEditors()
+                        it()
+                    }
+                }
+            )
+
+            PickerInfoRow(
+                icon = Icons.Default.AccessTime,
+                label = if (canEditMainFields) "End time" else "Last end",
+                value = formatClockLabel(endTime),
+                onEditClick = onEditEndClick?.let {
+                    {
+                        closeInlineEditors()
+                        it()
+                    }
+                }
+            )
+
+            PickerInfoRow(
+                icon = Icons.Default.CalendarToday,
+                label = "Date",
+                value = formatDateLabel(startTime),
+                onEditClick = onEditDateClick?.let {
+                    {
+                        closeInlineEditors()
+                        it()
+                    }
+                }
+            )
+        }
     }
 }
 
@@ -523,33 +516,6 @@ private fun DeleteTimeEntryDialog(
     )
 }
 
-@Composable
-private fun DeleteEntryButton(
-    enabled: Boolean,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    Box(
-        modifier = modifier
-            .clip(RoundedCornerShape(14.dp))
-            .background(
-                if (enabled) {
-                    MaterialTheme.colorScheme.error
-                } else {
-                    MaterialTheme.colorScheme.error.copy(alpha = 0.5f)
-                }
-            )
-            .clickable(enabled = enabled, onClick = onClick)
-            .padding(10.dp),
-        contentAlignment = Alignment.Center
-    ) {
-        Icon(
-            imageVector = Icons.Default.Delete,
-            contentDescription = "Delete time entry",
-            tint = MaterialTheme.colorScheme.onError
-        )
-    }
-}
 
 @Composable
 private fun StaticTitleRow(
@@ -618,6 +584,15 @@ private fun InlineEditableTitle(
         )
     }
 
+    LaunchedEffect(value) {
+        if (!isEditing && textFieldValue.text != value) {
+            textFieldValue = TextFieldValue(
+                text = value,
+                selection = TextRange(value.length)
+            )
+        }
+    }
+
     LaunchedEffect(isEditing) {
         if (isEditing) {
             delay(50)
@@ -658,6 +633,13 @@ private fun InlineEditableTitle(
                 .weight(1f)
                 .focusRequester(focusRequester)
                 .heightIn(min = 30.dp)
+                .clickable {
+                    if (!isEditing) {
+                        onStartEditing()
+                        startedInSession = editSession
+                        isEditing = true
+                    }
+                }
                 .onFocusChanged { focusState ->
                     if (!focusState.isFocused && isEditing) {
                         isEditing = false
@@ -673,7 +655,6 @@ private fun InlineEditableTitle(
             ),
             cursorBrush = SolidColor(MaterialTheme.colorScheme.onSurface),
             keyboardOptions = KeyboardOptions(
-                capitalization = KeyboardCapitalization.Sentences,
                 imeAction = ImeAction.Done
             ),
             keyboardActions = KeyboardActions(
@@ -684,18 +665,26 @@ private fun InlineEditableTitle(
                 }
             ),
             decorationBox = { innerTextField ->
-                if (textFieldValue.text.isBlank() && !isEditing) {
-                    Text(
-                        text = "Untitled activity",
-                        style = MaterialTheme.typography.titleLarge.copy(fontSize = 20.sp),
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                } else {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.CenterStart
+                ) {
+                    if (textFieldValue.text.isBlank()) {
+                        Text(
+                            text = "Untitled activity",
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.SemiBold,
+                                fontSize = 20.sp
+                            ),
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     innerTextField()
                 }
             }
         )
+
+        Spacer(modifier = Modifier.width(8.dp))
 
         IconButton(
             onClick = {
@@ -705,18 +694,14 @@ private fun InlineEditableTitle(
                     keyboardController?.hide()
                 } else {
                     onStartEditing()
-                    textFieldValue = TextFieldValue(
-                        text = textFieldValue.text,
-                        selection = TextRange(textFieldValue.text.length)
-                    )
-                    startedInSession = editSession + 1
+                    startedInSession = editSession
                     isEditing = true
                 }
             }
         ) {
             Icon(
                 imageVector = if (isEditing) Icons.Default.Check else Icons.Default.Edit,
-                contentDescription = if (isEditing) "Save name" else "Edit name"
+                contentDescription = if (isEditing) "Apply title" else "Edit title"
             )
         }
     }

@@ -1,12 +1,13 @@
 package cz.cvut.fit.calltracker.features.settings.presentation
 
-import TimeTrackingSettingsUiState
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import cz.cvut.fit.calltracker.core.access.AppAccessManager
 import cz.cvut.fit.calltracker.core.network.NetworkMonitor
+import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithCacheManager
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
-import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithProject
-import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTag
+import cz.cvut.fit.calltracker.features.settings.domain.AppThemeMode
+import cz.cvut.fit.calltracker.features.settings.domain.TimeEntryTitleMode
 import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -20,9 +21,11 @@ import kotlinx.coroutines.launch
 @HiltViewModel
 class TimeTrackingSettingsViewModel @Inject constructor(
     private val timesmithRepository: TimesmithRepository,
+    private val timesmithCacheManager: TimesmithCacheManager,
     private val callExportRepository: CallExportRepository,
     private val settings: TimeTrackingSettings,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val appAccessManager: AppAccessManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TimeTrackingSettingsUiState())
@@ -31,15 +34,14 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     init {
         observeNetworkStatus()
         observePendingExports()
+        refreshPermissionStatus()
         load()
     }
 
     private fun observePendingExports() {
         viewModelScope.launch {
             callExportRepository.observePendingCount().collect { count ->
-                _uiState.update {
-                    it.copy(pendingExportsCount = count)
-                }
+                _uiState.update { it.copy(pendingExportsCount = count) }
             }
         }
     }
@@ -47,97 +49,92 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     private fun observeNetworkStatus() {
         viewModelScope.launch {
             networkMonitor.observeIsOnline().collect { isOnline ->
-                _uiState.update {
-                    it.copy(isOffline = !isOnline)
-                }
+                _uiState.update { it.copy(isOffline = !isOnline) }
             }
+        }
+    }
+
+    fun refreshPermissionStatus() {
+        _uiState.update {
+            it.copy(accessState = appAccessManager.getState())
         }
     }
 
     fun load() {
         viewModelScope.launch {
-            val hasAnyCachedData = _uiState.value.projects.isNotEmpty() || _uiState.value.tags.isNotEmpty()
-
-            _uiState.update {
-                it.copy(
-                    isLoading = !hasAnyCachedData,
-                    errorMessage = null,
-                    savedMessage = null
-                )
-            }
-
-            val cachedProjects = timesmithRepository.getCachedProjects()
-            val cachedTags = timesmithRepository.getCachedTags()
-
             val savedProjectId = settings.getDefaultProject()
             val savedTagIds = settings.getDefaultTags().toSet()
             val savedBillable = settings.isDefaultBillable()
             val automaticCallSyncEnabled = settings.isAutomaticCallSyncEnabled()
+            val appThemeMode = settings.getAppThemeMode()
+            val timeEntryTitleMode = settings.getTimeEntryTitleMode()
 
-            val selectedProjectId = savedProjectId
-                ?.takeIf { selectedId -> cachedProjects.any { it.id == selectedId } }
-
-            val selectedTagIds = savedTagIds
-                .filter { selectedId -> cachedTags.any { it.id == selectedId } }
-                .toSet()
+            val cachedProjects = timesmithRepository.getCachedProjects()
+            val cachedTags = timesmithRepository.getCachedTags()
+            val isLoggedIn = timesmithRepository.isLoggedIn()
 
             _uiState.update {
                 it.copy(
                     isLoading = false,
+                    isLoggedInToTimesmith = isLoggedIn,
                     projects = cachedProjects,
                     tags = cachedTags,
-                    selectedProjectId = selectedProjectId,
-                    selectedTagIds = selectedTagIds,
+                    selectedProjectId = savedProjectId,
+                    selectedTagIds = savedTagIds,
                     billable = savedBillable,
-                    automaticCallSyncEnabled = automaticCallSyncEnabled
+                    automaticCallSyncEnabled = automaticCallSyncEnabled,
+                    appThemeMode = appThemeMode,
+                    timeEntryTitleMode = timeEntryTitleMode,
+                    accessState = appAccessManager.getState(),
+                    errorMessage = null
                 )
             }
 
+            if (!isLoggedIn) {
+                _uiState.update {
+                    it.copy(
+                        timesmithUserName = null,
+                        timesmithUserEmail = null
+                    )
+                }
+                return@launch
+            }
+
             runCatching {
-                timesmithRepository.refreshProjects(force = false)
-                timesmithRepository.refreshTags(force = false)
+                val user = runCatching { timesmithRepository.getCurrentUser() }.getOrNull()
+
+                runCatching { timesmithRepository.refreshProjects(force = false) }
+                runCatching { timesmithRepository.refreshTags(force = false) }
 
                 val refreshedProjects = timesmithRepository.getCachedProjects()
                 val refreshedTags = timesmithRepository.getCachedTags()
 
-                refreshedProjects to refreshedTags
-            }.onSuccess { (projects, tags) ->
-                val refreshedSelectedProjectId = savedProjectId
-                    ?.takeIf { selectedId -> projects.any { it.id == selectedId } }
-
-                val refreshedSelectedTagIds = savedTagIds
-                    .filter { selectedId -> tags.any { it.id == selectedId } }
-                    .toSet()
+                Triple(user?.name, user?.email, refreshedProjects to refreshedTags)
+            }.onSuccess { (name, email, pair) ->
+                val (projects, tags) = pair
 
                 _uiState.update {
                     it.copy(
-                        isLoading = false,
+                        isLoggedInToTimesmith = true,
+                        timesmithUserName = name,
+                        timesmithUserEmail = email,
                         projects = projects,
-                        tags = tags,
-                        selectedProjectId = refreshedSelectedProjectId,
-                        selectedTagIds = refreshedSelectedTagIds
+                        tags = tags
                     )
                 }
             }.onFailure { throwable ->
-                if (cachedProjects.isEmpty() && cachedTags.isEmpty()) {
-                    _uiState.update {
-                        it.copy(
-                            isLoading = false,
-                            errorMessage = throwable.message ?: "Nepodařilo se načíst Timesmith settings."
-                        )
-                    }
+                _uiState.update {
+                    it.copy(
+                        errorMessage = throwable.message ?: "Failed to load Timesmith account data."
+                    )
                 }
             }
         }
     }
 
     fun onProjectSelected(projectId: String?) {
-        _uiState.update {
-            it.copy(
-                selectedProjectId = projectId,
-                savedMessage = null
-            )
-        }
+        settings.setDefaultProject(projectId)
+        _uiState.update { it.copy(selectedProjectId = projectId) }
     }
 
     fun onTagToggled(tagId: String) {
@@ -149,58 +146,72 @@ class TimeTrackingSettingsViewModel @Inject constructor(
                 updated.add(tagId)
             }
 
-            state.copy(
-                selectedTagIds = updated,
-                savedMessage = null
-            )
+            settings.setDefaultTags(updated.toList())
+            state.copy(selectedTagIds = updated)
         }
     }
 
     fun onBillableChanged(billable: Boolean) {
-        _uiState.update {
-            it.copy(
-                billable = billable,
-                savedMessage = null
-            )
-        }
+        settings.setDefaultBillable(billable)
+        _uiState.update { it.copy(billable = billable) }
     }
 
     fun onAutomaticCallSyncChanged(enabled: Boolean) {
-        _uiState.update {
-            it.copy(
-                automaticCallSyncEnabled = enabled,
-                savedMessage = null
-            )
-        }
+        settings.setAutomaticCallSyncEnabled(enabled)
+        _uiState.update { it.copy(automaticCallSyncEnabled = enabled) }
     }
 
-    fun onSaveClick() {
-        viewModelScope.launch {
-            _uiState.update {
-                it.copy(
-                    isSaving = true,
-                    errorMessage = null,
-                    savedMessage = null
-                )
-            }
+    fun onAppThemeModeChanged(mode: AppThemeMode) {
+        settings.setAppThemeMode(mode)
+        _uiState.update { it.copy(appThemeMode = mode) }
+    }
 
+    fun onTimeEntryTitleModeChanged(mode: TimeEntryTitleMode) {
+        settings.setTimeEntryTitleMode(mode)
+        _uiState.update { it.copy(timeEntryTitleMode = mode) }
+    }
+
+    fun onLogoutClick() {
+        viewModelScope.launch {
             runCatching {
-                settings.setDefaultProject(_uiState.value.selectedProjectId)
-                settings.setDefaultTags(_uiState.value.selectedTagIds.toList())
-                settings.setDefaultBillable(_uiState.value.billable)
-                settings.setAutomaticCallSyncEnabled(_uiState.value.automaticCallSyncEnabled)
+                timesmithRepository.logout()
             }.onSuccess {
                 _uiState.update {
                     it.copy(
-                        isSaving = false,
-                        savedMessage = "Nastavení bylo uloženo."
+                        isLoggedInToTimesmith = false,
+                        timesmithUserName = null,
+                        timesmithUserEmail = null,
+                        projects = emptyList(),
+                        tags = emptyList(),
+                        message = "Signed out from Timesmith."
                     )
                 }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
-                        isSaving = false,
-                        errorMessage = throwable.message ?: "Nepodařilo se uložit Timesmith settings."
+                        errorMessage = throwable.message ?: "Failed to sign out."
+                    )
+                }
+            }
+        }
+    }
+
+    fun onClearCacheClick() {
+        viewModelScope.launch {
+            runCatching {
+                timesmithCacheManager.clearLocalCache()
+            }.onSuccess {
+                _uiState.update {
+                    it.copy(
+                        projects = emptyList(),
+                        tags = emptyList(),
+                        message = "Local Timesmith cache cleared."
+                    )
+                }
+            }.onFailure { throwable ->
+                _uiState.update {
+                    it.copy(
+                        errorMessage = throwable.message ?: "Failed to clear cache."
                     )
                 }
             }
@@ -211,16 +222,7 @@ class TimeTrackingSettingsViewModel @Inject constructor(
         _uiState.update { it.copy(errorMessage = null) }
     }
 
-    fun onSavedMessageShown() {
-        _uiState.update { it.copy(savedMessage = null) }
+    fun onMessageShown() {
+        _uiState.update { it.copy(message = null) }
     }
-
-    private data class SettingsLoadResult(
-        val projects: List<TimesmithProject>,
-        val tags: List<TimesmithTag>,
-        val selectedProjectId: String?,
-        val selectedTagIds: Set<String>,
-        val billable: Boolean,
-        val automaticCallSyncEnabled: Boolean
-    )
 }

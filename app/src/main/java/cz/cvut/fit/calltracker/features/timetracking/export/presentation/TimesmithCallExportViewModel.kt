@@ -17,6 +17,7 @@ import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRep
 import cz.cvut.fit.calltracker.features.timetracking.export.model.CallExportBatchResult
 import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.settings.domain.formatTimeEntryIdentity
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -796,12 +797,16 @@ class TimesmithCallExportViewModel @Inject constructor(
         displayName: String,
         number: String
     ): String {
+        val identity = formatTimeEntryIdentity(
+            mode = settings.getTimeEntryTitleMode(),
+            displayName = displayName,
+            number = number
+        )
+
         return when {
-            isGroupExport && displayName.isNotBlank() -> "Calls - $displayName"
-            isGroupExport && number.isNotBlank() -> "Calls - $number"
+            isGroupExport && !identity.isNullOrBlank() -> "Calls - $identity"
             isGroupExport -> "Calls"
-            displayName.isNotBlank() -> "Call - $displayName"
-            number.isNotBlank() -> "Call - $number"
+            !identity.isNullOrBlank() -> "Call - $identity"
             else -> "Call"
         }
     }

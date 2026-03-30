@@ -19,6 +19,7 @@ import cz.cvut.fit.calltracker.features.timetracking.model.ActiveCallTimeTrackin
 import cz.cvut.fit.calltracker.features.timetracking.model.CallAssignmentProfile
 import cz.cvut.fit.calltracker.features.timetracking.model.PausedTimerSnapshot
 import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.settings.domain.formatTimeEntryIdentity
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -457,21 +458,34 @@ class CallTimeTrackingCoordinator @Inject constructor(
     }
 
     private fun buildInitialDescription(number: String?): String {
-        val nameOrNumber = number ?: "Telefonát"
-        return "Hovor – $nameOrNumber"
+        val identity = formatTimeEntryIdentity(
+            mode = settings.getTimeEntryTitleMode(),
+            displayName = null,
+            number = number
+        )
+
+        return if (identity.isNullOrBlank()) {
+            "Call"
+        } else {
+            "Call - $identity"
+        }
     }
 
     private fun buildFinalDescription(call: ResolvedCallLogEntry?, fallbackNumber: String?): String {
-        val nameOrNumber = call?.displayName ?: call?.number ?: fallbackNumber ?: "Neznámé číslo"
+        val identity = formatTimeEntryIdentity(
+            mode = settings.getTimeEntryTitleMode(),
+            displayName = call?.displayName,
+            number = call?.number ?: fallbackNumber
+        ) ?: "Unknown number"
 
         val type = when (call?.type) {
-            CallLog.Calls.OUTGOING_TYPE -> "Odchozí"
-            CallLog.Calls.INCOMING_TYPE -> "Příchozí"
-            CallLog.Calls.MISSED_TYPE -> "Zmeškaný"
-            else -> "Hovor"
+            CallLog.Calls.OUTGOING_TYPE -> "Outgoing"
+            CallLog.Calls.INCOMING_TYPE -> "Incoming"
+            CallLog.Calls.MISSED_TYPE -> "Missed"
+            else -> "Call"
         }
 
-        return "$type hovor – $nameOrNumber"
+        return "$type call - $identity"
     }
 
     private fun entrySummary(entry: TimesmithTimeEntry?): String {
