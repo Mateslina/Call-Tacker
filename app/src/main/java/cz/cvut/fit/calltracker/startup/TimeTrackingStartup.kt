@@ -11,7 +11,10 @@ class TimeTrackingStartup @Inject constructor(
     private val pendingExportsSyncInitializer: PendingExportsSyncInitializer
 ) {
     fun init() {
-        coordinator.start()
         pendingExportsSyncInitializer.init()
+    }
+
+    fun startTracking() {
+        coordinator.start()
     }
 }

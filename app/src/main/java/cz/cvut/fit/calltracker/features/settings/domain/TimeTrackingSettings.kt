@@ -32,6 +32,32 @@ class TimeTrackingSettings @Inject constructor(
         store.setAutomaticCallSyncEnabled(enabled)
     }
 
+    fun observeAutomaticCallSyncEnabled(): Flow<Boolean> =
+        store.observeAutomaticCallSyncEnabled()
+
+    fun isAutomaticCallTrackingEnabled(): Boolean = store.isAutomaticCallTrackingEnabled()
+
+    fun setAutomaticCallTrackingEnabled(enabled: Boolean) {
+        store.setAutomaticCallTrackingEnabled(enabled)
+    }
+
+    fun observeAutomaticCallTrackingEnabled(): Flow<Boolean> =
+        store.observeAutomaticCallTrackingEnabled()
+
+    fun isBatteryOptimizationPromptCompleted(): Boolean =
+        store.isBatteryOptimizationPromptCompleted()
+
+    fun setBatteryOptimizationPromptCompleted(completed: Boolean) {
+        store.setBatteryOptimizationPromptCompleted(completed)
+    }
+
+    fun isBatteryOptimizationManuallySkipped(): Boolean =
+        store.isBatteryOptimizationManuallySkipped()
+
+    fun setBatteryOptimizationManuallySkipped(skipped: Boolean) {
+        store.setBatteryOptimizationManuallySkipped(skipped)
+    }
+
     fun getAppThemeMode(): AppThemeMode = store.getAppThemeMode()
 
     fun setAppThemeMode(mode: AppThemeMode) {

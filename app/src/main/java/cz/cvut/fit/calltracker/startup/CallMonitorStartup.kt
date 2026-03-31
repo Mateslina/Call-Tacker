@@ -9,7 +9,7 @@ class CallMonitorStartup @Inject constructor(
     private val callMonitor: CallMonitor
 ) {
 
-    fun init() {
+    fun startMonitoring() {
         callMonitor.start()
     }
 }

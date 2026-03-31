@@ -14,6 +14,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.cvut.fit.calltracker.core.battery.openBatteryOptimizationSettings
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.features.settings.presentation.TimeTrackingSettingsViewModel
 import cz.cvut.fit.calltracker.features.timetracking.auth.presentation.TimesmithAuthViewModel
@@ -62,6 +63,8 @@ fun TimeTrackingSettingsRoute(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 viewModel.refreshPermissionStatus()
+                viewModel.refreshBatteryOptimizationState()
+                viewModel.onReturnedFromBatteryOptimizationSettings()
             }
         }
 
@@ -84,6 +87,12 @@ fun TimeTrackingSettingsRoute(
         onTagToggled = viewModel::onTagToggled,
         onBillableChanged = viewModel::onBillableChanged,
         onAutomaticCallSyncChanged = viewModel::onAutomaticCallSyncChanged,
+        onAutomaticCallTrackingChanged = viewModel::onAutomaticCallTrackingChanged,
+        onBatteryOptimizationPromptCompleted = viewModel::onBatteryOptimizationPromptCompleted,
+        onBatteryOptimizationSkipped = viewModel::onBatteryOptimizationSkipped,
+        onOpenBatteryOptimizationSettings = {
+            openBatteryOptimizationSettings(context)
+        },
         onAppThemeModeChanged = viewModel::onAppThemeModeChanged,
         onTimeEntryTitleModeChanged = viewModel::onTimeEntryTitleModeChanged,
         onLogoutClick = {

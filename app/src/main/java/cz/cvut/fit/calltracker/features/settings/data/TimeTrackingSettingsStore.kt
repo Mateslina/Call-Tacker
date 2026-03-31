@@ -62,6 +62,44 @@ class TimeTrackingSettingsStore @Inject constructor(
         return prefs.getBoolean(KEY_AUTOMATIC_CALL_SYNC_ENABLED, true)
     }
 
+    fun observeAutomaticCallSyncEnabled(): Flow<Boolean> {
+        return observePreference { isAutomaticCallSyncEnabled() }
+    }
+
+    fun setAutomaticCallTrackingEnabled(enabled: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_AUTOMATIC_CALL_TRACKING_ENABLED, enabled)
+            .apply()
+    }
+
+    fun isAutomaticCallTrackingEnabled(): Boolean {
+        return prefs.getBoolean(KEY_AUTOMATIC_CALL_TRACKING_ENABLED, true)
+    }
+
+    fun observeAutomaticCallTrackingEnabled(): Flow<Boolean> {
+        return observePreference { isAutomaticCallTrackingEnabled() }
+    }
+
+    fun setBatteryOptimizationPromptCompleted(completed: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_BATTERY_OPTIMIZATION_PROMPT_COMPLETED, completed)
+            .apply()
+    }
+
+    fun isBatteryOptimizationPromptCompleted(): Boolean {
+        return prefs.getBoolean(KEY_BATTERY_OPTIMIZATION_PROMPT_COMPLETED, false)
+    }
+
+    fun setBatteryOptimizationManuallySkipped(skipped: Boolean) {
+        prefs.edit()
+            .putBoolean(KEY_BATTERY_OPTIMIZATION_MANUALLY_SKIPPED, skipped)
+            .apply()
+    }
+
+    fun isBatteryOptimizationManuallySkipped(): Boolean {
+        return prefs.getBoolean(KEY_BATTERY_OPTIMIZATION_MANUALLY_SKIPPED, false)
+    }
+
     fun setAppThemeMode(mode: AppThemeMode) {
         prefs.edit()
             .putString(KEY_APP_THEME_MODE, mode.name)
@@ -140,6 +178,11 @@ class TimeTrackingSettingsStore @Inject constructor(
         private const val KEY_DEFAULT_TAGS = "default_tags"
         private const val KEY_DEFAULT_BILLABLE = "default_billable"
         private const val KEY_AUTOMATIC_CALL_SYNC_ENABLED = "automatic_call_sync_enabled"
+        private const val KEY_AUTOMATIC_CALL_TRACKING_ENABLED = "automatic_call_tracking_enabled"
+        private const val KEY_BATTERY_OPTIMIZATION_PROMPT_COMPLETED =
+            "battery_optimization_prompt_completed"
+        private const val KEY_BATTERY_OPTIMIZATION_MANUALLY_SKIPPED =
+            "battery_optimization_manually_skipped"
         private const val KEY_APP_THEME_MODE = "app_theme_mode"
         private const val KEY_TIME_ENTRY_TITLE_MODE = "time_entry_title_mode"
         private const val KEY_TIMESMITH_USER_NAME = "timesmith_user_name"

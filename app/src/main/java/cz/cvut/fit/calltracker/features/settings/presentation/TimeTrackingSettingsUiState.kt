@@ -21,8 +21,14 @@ data class TimeTrackingSettingsUiState(
     val selectedProjectId: String? = null,
     val selectedTagIds: Set<String> = emptySet(),
     val billable: Boolean = true,
+
     val automaticCallSyncEnabled: Boolean = true,
+    val automaticCallTrackingEnabled: Boolean = true,
     val pendingExportsCount: Int = 0,
+
+    val isBatteryOptimizationIgnored: Boolean = false,
+    val batteryOptimizationPromptCompleted: Boolean = false,
+    val batteryOptimizationManuallySkipped: Boolean = false,
 
     val appThemeMode: AppThemeMode = AppThemeMode.SYSTEM,
     val timeEntryTitleMode: TimeEntryTitleMode = TimeEntryTitleMode.BOTH,

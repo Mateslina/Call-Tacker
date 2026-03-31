@@ -23,6 +23,8 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
+import cz.cvut.fit.calltracker.core.battery.openAppBatterySettings
+import cz.cvut.fit.calltracker.core.battery.openBatteryOptimizationSettings
 import cz.cvut.fit.calltracker.core.di.TimeTrackingEntryPoint
 import cz.cvut.fit.calltracker.core.di.TimesmithEntryPoint
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingAction
@@ -30,11 +32,11 @@ import cz.cvut.fit.calltracker.core.onboarding.OnboardingScreen
 import cz.cvut.fit.calltracker.core.onboarding.OnboardingViewModel
 import cz.cvut.fit.calltracker.core.permissions.ui.rememberPermissionRequestHandler
 import cz.cvut.fit.calltracker.features.recents.ui.RecentsRoute
+import cz.cvut.fit.calltracker.features.settings.ui.TimeTrackingSettingsRoute
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthRoute
-import cz.cvut.fit.calltracker.features.timetracking.list.ui.TimeEntriesRoute
 import cz.cvut.fit.calltracker.features.timetracking.detail.ui.TimeEntryEditRoute
 import cz.cvut.fit.calltracker.features.timetracking.export.ui.TimesmithCallExportRoute
-import cz.cvut.fit.calltracker.features.settings.ui.TimeTrackingSettingsRoute
+import cz.cvut.fit.calltracker.features.timetracking.list.ui.TimeEntriesRoute
 import dagger.hilt.android.EntryPointAccessors
 
 @Composable
@@ -46,18 +48,6 @@ fun AppNav() {
     val onboardingViewModel: OnboardingViewModel = hiltViewModel()
     val onboardingState by onboardingViewModel.state.collectAsStateWithLifecycle()
 
-    fun refreshPermissionDependentState() {
-        onboardingViewModel.refresh()
-    }
-
-    val requester = rememberAppPermissionRequester { _, _ ->
-        refreshPermissionDependentState()
-    }
-
-    val runtimePermissionRequester = rememberPermissionRequestHandler { _, _ ->
-        refreshPermissionDependentState()
-    }
-
     val timesmithEntryPoint = EntryPointAccessors.fromApplication(
         context.applicationContext,
         TimesmithEntryPoint::class.java
@@ -68,13 +58,31 @@ fun AppNav() {
     )
 
     val repo = timesmithEntryPoint.timesmithRepository()
+    val callTrackingServiceController = timeTrackingEntryPoint.callTrackingServiceController()
+
+    fun refreshPermissionDependentState() {
+        onboardingViewModel.refresh()
+    }
+
+    fun refreshTrackingState() {
+        callTrackingServiceController.refreshTrackingState()
+    }
+
+    val requester = rememberAppPermissionRequester { _, _ ->
+        refreshPermissionDependentState()
+        refreshTrackingState()
+    }
+
+    val runtimePermissionRequester = rememberPermissionRequestHandler { _, _ ->
+        refreshPermissionDependentState()
+        refreshTrackingState()
+    }
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 onboardingViewModel.refresh()
-                timeTrackingEntryPoint.callMonitorStartup().init()
-                timeTrackingEntryPoint.timeTrackingStartup().init()
+                refreshTrackingState()
             }
         }
 
@@ -87,8 +95,7 @@ fun AppNav() {
 
     LaunchedEffect(onboardingState.showOnboarding) {
         if (!onboardingState.showOnboarding) {
-            timeTrackingEntryPoint.callMonitorStartup().init()
-            timeTrackingEntryPoint.timeTrackingStartup().init()
+            refreshTrackingState()
         }
     }
 
@@ -100,8 +107,7 @@ fun AppNav() {
                     is OnboardingAction.RequestPermission -> {
                         requester.request(action.permission) {
                             refreshPermissionDependentState()
-                            timeTrackingEntryPoint.callMonitorStartup().init()
-                            timeTrackingEntryPoint.timeTrackingStartup().init()
+                            refreshTrackingState()
                         }
                     }
 
@@ -109,8 +115,17 @@ fun AppNav() {
                         runtimePermissionRequester.request(action.permission)
                     }
 
+                    OnboardingAction.OpenAppBatterySettings -> {
+                        openAppBatterySettings(context)
+                    }
+
+                    OnboardingAction.OpenBatteryOptimizationSettings -> {
+                        openBatteryOptimizationSettings(context)
+                    }
+
                     OnboardingAction.Continue -> {
                         onboardingViewModel.completeOnboarding()
+                        refreshTrackingState()
                     }
                 }
             }

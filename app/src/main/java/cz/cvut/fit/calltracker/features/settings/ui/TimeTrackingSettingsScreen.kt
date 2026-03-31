@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Login
@@ -69,6 +70,10 @@ fun TimeTrackingSettingsScreen(
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
     onAutomaticCallSyncChanged: (Boolean) -> Unit,
+    onAutomaticCallTrackingChanged: (Boolean) -> Unit,
+    onBatteryOptimizationPromptCompleted: () -> Unit,
+    onBatteryOptimizationSkipped: () -> Unit,
+    onOpenBatteryOptimizationSettings: () -> Unit,
     onAppThemeModeChanged: (AppThemeMode) -> Unit,
     onTimeEntryTitleModeChanged: (TimeEntryTitleMode) -> Unit,
     onLogoutClick: () -> Unit,
@@ -98,6 +103,7 @@ fun TimeTrackingSettingsScreen(
 
     val showLogoutDialog = remember { mutableStateOf(false) }
     val showClearCacheDialog = remember { mutableStateOf(false) }
+    val showBatteryOptimizationDialog = remember { mutableStateOf(false) }
 
     if (showLogoutDialog.value) {
         AlertDialog(
@@ -148,6 +154,39 @@ fun TimeTrackingSettingsScreen(
                     onClick = { showClearCacheDialog.value = false }
                 ) {
                     Text("Cancel")
+                }
+            }
+        )
+    }
+
+    if (showBatteryOptimizationDialog.value) {
+        AlertDialog(
+            onDismissRequest = { showBatteryOptimizationDialog.value = false },
+            title = { Text("Improve background tracking reliability?") },
+            text = {
+                Text(
+                    "To keep automatic call tracking reliable throughout the day, set this app to Unrestricted or No restrictions in battery settings. Some phones may also require extra manufacturer-specific background settings."
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showBatteryOptimizationDialog.value = false
+                        onBatteryOptimizationPromptCompleted()
+                        onOpenBatteryOptimizationSettings()
+                    }
+                ) {
+                    Text("Open settings")
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = {
+                        showBatteryOptimizationDialog.value = false
+                        onBatteryOptimizationSkipped()
+                    }
+                ) {
+                    Text("Skip")
                 }
             }
         )
@@ -257,6 +296,36 @@ fun TimeTrackingSettingsScreen(
                                 HorizontalDivider()
 
                                 ListItem(
+                                    headlineContent = { Text("Automatic call tracking") },
+                                    supportingContent = {
+                                        Text(
+                                            if (state.automaticCallTrackingEnabled) {
+                                                "Tracks calls automatically in the background when permissions and onboarding requirements are completed."
+                                            } else {
+                                                "Automatic background call tracking is turned off."
+                                            }
+                                        )
+                                    },
+                                    trailingContent = {
+                                        Switch(
+                                            checked = state.automaticCallTrackingEnabled,
+                                            onCheckedChange = { enabled ->
+                                                if (enabled &&
+                                                    !state.isBatteryOptimizationIgnored &&
+                                                    !state.batteryOptimizationPromptCompleted &&
+                                                    !state.batteryOptimizationManuallySkipped
+                                                ) {
+                                                    showBatteryOptimizationDialog.value = true
+                                                }
+                                                onAutomaticCallTrackingChanged(enabled)
+                                            }
+                                        )
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
                                     headlineContent = { Text("Automatic call sync") },
                                     supportingContent = {
                                         Text("Failed exports are queued and sent automatically when the connection is back.")
@@ -280,6 +349,56 @@ fun TimeTrackingSettingsScreen(
                                             } else {
                                                 "${state.pendingExportsCount} call(s) waiting in the export queue."
                                             }
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
+
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ListItem(
+                                    headlineContent = { Text("Battery optimization") },
+                                    supportingContent = {
+                                        val text = when {
+                                            state.isBatteryOptimizationIgnored -> {
+                                                "Battery optimization is disabled for this app."
+                                            }
+                                            state.batteryOptimizationManuallySkipped -> {
+                                                "Battery optimization may still limit background tracking on this device."
+                                            }
+                                            else -> {
+                                                "For reliable background tracking, set this app to Unrestricted or No restrictions in battery settings."
+                                            }
+                                        }
+                                        Text(text)
+                                    },
+                                    trailingContent = {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onBatteryOptimizationPromptCompleted()
+                                                onOpenBatteryOptimizationSettings()
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Default.BatterySaver,
+                                                contentDescription = null
+                                            )
+                                            Spacer(modifier = Modifier.size(8.dp))
+                                            Text("Open")
+                                        }
+                                    }
+                                )
+
+                                HorizontalDivider()
+
+                                ListItem(
+                                    headlineContent = { Text("Background guidance") },
+                                    supportingContent = {
+                                        Text(
+                                            "On some newer devices, you may also need to allow background activity or disable manufacturer battery restrictions manually."
                                         )
                                     }
                                 )

@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BatterySaver
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Contacts
 import androidx.compose.material.icons.filled.History
@@ -43,9 +44,7 @@ fun OnboardingScreen(
     val requiredItems = buildRequiredItems(state)
     val optionalItems = buildOptionalItems(state)
 
-    Surface(
-        modifier = Modifier.fillMaxSize()
-    ) {
+    Surface(modifier = Modifier.fillMaxSize()) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
@@ -55,17 +54,15 @@ fun OnboardingScreen(
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
-                        text = "Nastavení přístupu",
+                        text = "Set up access",
                         style = MaterialTheme.typography.headlineMedium,
                         fontWeight = FontWeight.Bold
                     )
 
                     Text(
-                        text = "Nejdřív povol přístup, který aplikace potřebuje pro zobrazení hovorů, export do Timesmith a sledování telefonních aktivit.",
+                        text = "Allow the permissions needed for recents, Timesmith export and automatic call tracking, then review battery settings so tracking stays alive all day.",
                         style = MaterialTheme.typography.bodyLarge,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -73,25 +70,19 @@ fun OnboardingScreen(
             }
 
             item {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             Icon(
                                 imageVector = Icons.Default.Security,
                                 contentDescription = null,
                                 tint = MaterialTheme.colorScheme.primary
                             )
 
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = state.readinessTitle,
                                     style = MaterialTheme.typography.titleMedium,
@@ -108,32 +99,10 @@ fun OnboardingScreen(
 
                         HorizontalDivider()
 
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AssistChip(
-                                onClick = {},
-                                enabled = false,
-                                label = {
-                                    Text("Hotovo ${state.grantedCount}/${state.totalCount}")
-                                }
-                            )
-
-                            AssistChip(
-                                onClick = {},
-                                enabled = false,
-                                label = {
-                                    Text("Povinné ${state.requiredGrantedCount}/2")
-                                }
-                            )
-
-                            AssistChip(
-                                onClick = {},
-                                enabled = false,
-                                label = {
-                                    Text("Doporučené ${state.optionalGrantedCount}/2")
-                                }
-                            )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            AssistChip(onClick = {}, enabled = false, label = { Text("Done ${state.grantedCount}/${state.totalCount}") })
+                            AssistChip(onClick = {}, enabled = false, label = { Text("Required ${state.requiredGrantedCount}/2") })
+                            AssistChip(onClick = {}, enabled = false, label = { Text("Optional ${state.optionalGrantedCount}/2") })
                         }
                     }
                 }
@@ -141,34 +110,29 @@ fun OnboardingScreen(
 
             item {
                 Text(
-                    text = "Povinná oprávnění",
+                    text = "Required permissions",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
             items(requiredItems) { item ->
-                PermissionCard(
-                    item = item,
-                    onAction = onAction
-                )
+                PermissionCard(item = item, onAction = onAction)
             }
 
             item {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
+                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                     Column(
                         modifier = Modifier.padding(18.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         Text(
-                            text = "Bez těchto dvou oprávnění nebude aplikace fungovat správně.",
+                            text = "Without these two permissions automatic call tracking cannot work correctly.",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Medium
                         )
                         Text(
-                            text = "Historie hovorů je nutná pro Recents a export. Stav telefonu je nutný pro detekci hovoru a návazné časové akce.",
+                            text = "Call log is needed for recents and export. Phone state is needed to detect call start and end.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -178,37 +142,73 @@ fun OnboardingScreen(
 
             item {
                 Text(
-                    text = "Doporučená oprávnění",
+                    text = "Recommended permissions",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold
                 )
             }
 
             items(optionalItems) { item ->
-                PermissionCard(
-                    item = item,
-                    onAction = onAction
-                )
+                PermissionCard(item = item, onAction = onAction)
             }
 
-            item {
-                ElevatedCard(
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Text(
-                            text = "Tato oprávnění můžeš povolit i později.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Text(
-                            text = "Kontakty zlepší zobrazení jmen a mapování. Oznámení pomohou zobrazovat důležité informace o průběhu sledování.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+            if (state.isBatteryOptimizationSupported) {
+                item {
+                    Text(
+                        text = "Battery optimization",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+
+                item {
+                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                        Column(
+                            modifier = Modifier.padding(18.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                Icon(
+                                    imageVector = Icons.Default.BatterySaver,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = if (state.isIgnoringBatteryOptimizations) {
+                                            "Battery optimization already disabled"
+                                        } else {
+                                            "Disable battery optimization for reliable background tracking"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+
+                                    Text(
+                                        text = "On ${state.manufacturerName} and newer Android versions, battery restrictions may stop call tracking in the background. Set this app to Unrestricted or No restrictions if your phone offers that option.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+
+                            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedButton(
+                                    onClick = { onAction(OnboardingAction.OpenBatteryOptimizationSettings) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Open battery settings")
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onAction(OnboardingAction.OpenAppBatterySettings) },
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Text("Open app info")
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -221,100 +221,11 @@ fun OnboardingScreen(
                 ) {
                     Text(
                         text = if (state.canContinue) {
-                            "Pokračovat do aplikace"
+                            "Continue to the app"
                         } else {
-                            "Dokonči povinná oprávnění"
+                            "Finish required permissions"
                         }
                     )
-                }
-            }
-
-            if (!state.canContinue) {
-                item {
-                    Text(
-                        text = "Pokračování se odemkne po povolení stavu telefonu a historie hovorů.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            } else if (!state.access.hasReadContacts || !state.access.hasPostNotifications) {
-                item {
-                    OutlinedButton(
-                        onClick = { onAction(OnboardingAction.Continue) },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text("Pokračovat bez doporučených oprávnění")
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun PermissionCard(
-    item: PermissionItem,
-    onAction: (OnboardingAction) -> Unit
-) {
-    ElevatedCard(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Icon(
-                    imageVector = item.icon,
-                    contentDescription = null,
-                    tint = if (item.granted) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurfaceVariant
-                    }
-                )
-
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
-                    )
-
-                    Text(
-                        text = if (item.granted) item.grantedLabel else item.description,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            if (item.granted) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CheckCircle,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Text(
-                        text = item.grantedLabel,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary
-                    )
-                }
-            } else if (item.action != null) {
-                Button(
-                    onClick = { onAction(item.action) },
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Text(item.buttonLabel)
                 }
             }
         }
@@ -326,31 +237,73 @@ private data class PermissionItem(
     val description: String,
     val icon: ImageVector,
     val granted: Boolean,
-    val grantedLabel: String,
-    val buttonLabel: String,
     val action: OnboardingAction?
 )
+
+@Composable
+private fun PermissionCard(
+    item: PermissionItem,
+    onAction: (OnboardingAction) -> Unit
+) {
+    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+        Column(
+            modifier = Modifier.padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(
+                    imageVector = if (item.granted) Icons.Default.CheckCircle else item.icon,
+                    contentDescription = null,
+                    tint = if (item.granted) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    modifier = Modifier.size(22.dp)
+                )
+
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold
+                    )
+
+                    Text(
+                        text = item.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (item.action != null) {
+                OutlinedButton(
+                    onClick = { onAction(item.action) },
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = !item.granted
+                ) {
+                    Text(if (item.granted) "Allowed" else "Allow")
+                }
+            }
+        }
+    }
+}
 
 private fun buildRequiredItems(state: OnboardingUiState): List<PermissionItem> {
     return listOf(
         PermissionItem(
-            title = "Stav telefonu",
-            description = "Nutné pro rozpoznání začátku a konce hovoru a pro návazné časové akce v aplikaci.",
+            title = "Phone state",
+            description = "Needed to detect call start and end for automatic tracking.",
             icon = Icons.Default.PhoneAndroid,
             granted = state.access.hasReadPhoneState,
-            grantedLabel = "Přístup ke stavu telefonu je povolen",
-            buttonLabel = "Povolit stav telefonu",
-            action = OnboardingAction.RequestRuntimePermission(
-                Manifest.permission.READ_PHONE_STATE
-            )
+            action = OnboardingAction.RequestRuntimePermission(Manifest.permission.READ_PHONE_STATE)
         ),
         PermissionItem(
-            title = "Historie hovorů",
-            description = "Nutné pro obrazovku Recents a pro správné předvyplnění exportu jednotlivých hovorů.",
+            title = "Call log",
+            description = "Needed for Recents, export and resolving the final call details.",
             icon = Icons.Default.History,
             granted = state.access.hasReadCallLog,
-            grantedLabel = "Přístup k historii hovorů je povolen",
-            buttonLabel = "Povolit historii hovorů",
             action = OnboardingAction.RequestPermission(AppPermission.ReadCallLog)
         )
     )
@@ -359,21 +312,17 @@ private fun buildRequiredItems(state: OnboardingUiState): List<PermissionItem> {
 private fun buildOptionalItems(state: OnboardingUiState): List<PermissionItem> {
     return listOf(
         PermissionItem(
-            title = "Kontakty",
-            description = "Doporučeno pro zobrazení jmen místo čísel a pro lepší opakované mapování projektů a tagů.",
+            title = "Contacts",
+            description = "Improves contact names and future project or tag mapping.",
             icon = Icons.Default.Contacts,
             granted = state.access.hasReadContacts,
-            grantedLabel = "Přístup ke kontaktům je povolen",
-            buttonLabel = "Povolit kontakty",
             action = OnboardingAction.RequestPermission(AppPermission.ReadContacts)
         ),
         PermissionItem(
-            title = "Oznámení",
-            description = "Doporučeno, pokud chceš mít důležité informace o sledování a stavech aplikace viditelné i mimo obrazovku aplikace.",
+            title = "Notifications",
+            description = "Recommended for the persistent background tracking notification on newer Android versions.",
             icon = Icons.Default.Notifications,
             granted = state.access.hasPostNotifications,
-            grantedLabel = "Přístup k oznámením je povolen",
-            buttonLabel = "Povolit oznámení",
             action = OnboardingAction.RequestPermission(AppPermission.PostNotifications)
         )
     )

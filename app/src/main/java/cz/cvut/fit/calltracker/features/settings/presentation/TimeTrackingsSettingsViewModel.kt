@@ -3,6 +3,8 @@ package cz.cvut.fit.calltracker.features.settings.presentation
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.access.AppAccessManager
+import cz.cvut.fit.calltracker.core.background.CallTrackingServiceController
+import cz.cvut.fit.calltracker.core.battery.BatteryOptimizationManager
 import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithCacheManager
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
@@ -25,7 +27,9 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     private val callExportRepository: CallExportRepository,
     private val settings: TimeTrackingSettings,
     private val networkMonitor: NetworkMonitor,
-    private val appAccessManager: AppAccessManager
+    private val appAccessManager: AppAccessManager,
+    private val callTrackingServiceController: CallTrackingServiceController,
+    private val batteryOptimizationManager: BatteryOptimizationManager
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(TimeTrackingSettingsUiState())
@@ -60,12 +64,25 @@ class TimeTrackingSettingsViewModel @Inject constructor(
         }
     }
 
+    fun refreshBatteryOptimizationState() {
+        _uiState.update {
+            it.copy(
+                isBatteryOptimizationIgnored = batteryOptimizationManager.isIgnoringBatteryOptimizations()
+            )
+        }
+    }
+
     fun load() {
         viewModelScope.launch {
             val savedProjectId = settings.getDefaultProject()
             val savedTagIds = settings.getDefaultTags().toSet()
             val savedBillable = settings.isDefaultBillable()
             val automaticCallSyncEnabled = settings.isAutomaticCallSyncEnabled()
+            val automaticCallTrackingEnabled = settings.isAutomaticCallTrackingEnabled()
+            val batteryOptimizationPromptCompleted = settings.isBatteryOptimizationPromptCompleted()
+            val batteryOptimizationManuallySkipped = settings.isBatteryOptimizationManuallySkipped()
+            val isBatteryOptimizationIgnored =
+                batteryOptimizationManager.isIgnoringBatteryOptimizations()
             val appThemeMode = settings.getAppThemeMode()
             val timeEntryTitleMode = settings.getTimeEntryTitleMode()
 
@@ -85,6 +102,10 @@ class TimeTrackingSettingsViewModel @Inject constructor(
                     selectedTagIds = savedTagIds,
                     billable = savedBillable,
                     automaticCallSyncEnabled = automaticCallSyncEnabled,
+                    automaticCallTrackingEnabled = automaticCallTrackingEnabled,
+                    isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
+                    batteryOptimizationPromptCompleted = batteryOptimizationPromptCompleted,
+                    batteryOptimizationManuallySkipped = batteryOptimizationManuallySkipped,
                     appThemeMode = appThemeMode,
                     timeEntryTitleMode = timeEntryTitleMode,
                     accessState = appAccessManager.getState(),
@@ -95,6 +116,8 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             if (!isLoggedIn) {
                 settings.clearTimesmithAccount()
             }
+
+            callTrackingServiceController.refreshTrackingState()
         }
     }
 
@@ -176,6 +199,38 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     fun onAutomaticCallSyncChanged(enabled: Boolean) {
         settings.setAutomaticCallSyncEnabled(enabled)
         _uiState.update { it.copy(automaticCallSyncEnabled = enabled) }
+    }
+
+    fun onAutomaticCallTrackingChanged(enabled: Boolean) {
+        settings.setAutomaticCallTrackingEnabled(enabled)
+        _uiState.update { it.copy(automaticCallTrackingEnabled = enabled) }
+        callTrackingServiceController.refreshTrackingState()
+    }
+
+    fun onBatteryOptimizationPromptCompleted() {
+        settings.setBatteryOptimizationPromptCompleted(true)
+        _uiState.update { it.copy(batteryOptimizationPromptCompleted = true) }
+    }
+
+    fun onBatteryOptimizationSkipped() {
+        settings.setBatteryOptimizationPromptCompleted(true)
+        settings.setBatteryOptimizationManuallySkipped(true)
+        _uiState.update {
+            it.copy(
+                batteryOptimizationPromptCompleted = true,
+                batteryOptimizationManuallySkipped = true
+            )
+        }
+    }
+
+    fun onReturnedFromBatteryOptimizationSettings() {
+        settings.setBatteryOptimizationPromptCompleted(true)
+        _uiState.update {
+            it.copy(
+                batteryOptimizationPromptCompleted = true,
+                isBatteryOptimizationIgnored = batteryOptimizationManager.isIgnoringBatteryOptimizations()
+            )
+        }
     }
 
     fun onAppThemeModeChanged(mode: AppThemeMode) {

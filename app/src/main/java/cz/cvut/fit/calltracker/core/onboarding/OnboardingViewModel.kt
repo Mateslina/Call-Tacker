@@ -3,6 +3,7 @@ package cz.cvut.fit.calltracker.core.onboarding
 import androidx.lifecycle.ViewModel
 import cz.cvut.fit.calltracker.core.access.AppAccessManager
 import cz.cvut.fit.calltracker.core.access.AppAccessState
+import cz.cvut.fit.calltracker.core.battery.BatteryOptimizationManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -11,7 +12,10 @@ import kotlinx.coroutines.flow.asStateFlow
 
 data class OnboardingUiState(
     val showOnboarding: Boolean = true,
-    val access: AppAccessState = AppAccessState()
+    val access: AppAccessState = AppAccessState(),
+    val isIgnoringBatteryOptimizations: Boolean = true,
+    val isBatteryOptimizationSupported: Boolean = false,
+    val manufacturerName: String = "your device"
 ) {
     val requiredGrantedCount: Int
         get() = listOf(
@@ -36,29 +40,30 @@ data class OnboardingUiState(
 
     val readinessTitle: String
         get() = when {
-            access.hasReadPhoneState && access.hasReadCallLog && access.hasReadContacts ->
-                "Aplikace je připravená"
+            access.hasReadPhoneState && access.hasReadCallLog && isIgnoringBatteryOptimizations ->
+                "App is ready for reliable tracking"
             access.hasReadPhoneState && access.hasReadCallLog ->
-                "Základ aplikace je připraven"
+                "Core setup is ready"
             else ->
-                "Je potřeba dokončit základní oprávnění"
+                "Finish the required permissions"
         }
 
     val readinessDescription: String
         get() = when {
-            access.hasReadPhoneState && access.hasReadCallLog && access.hasReadContacts ->
-                "Máš povolená všechna důležitá oprávnění pro recents, export i lepší mapování hovorů na kontakty."
+            access.hasReadPhoneState && access.hasReadCallLog && isIgnoringBatteryOptimizations ->
+                "Automatic tracking can start after onboarding and should stay more reliable in the background."
             access.hasReadPhoneState && access.hasReadCallLog ->
-                "Recents i export už budou fungovat. Přístup ke kontaktům ještě doporučujeme pro lepší přiřazování jmen a mapování."
+                "Recents and call tracking can work now, but disabling battery optimization is strongly recommended for background reliability."
             else ->
-                "Pro správné fungování aplikace je potřeba povolit stav telefonu a historii hovorů."
+                "Phone state and call log access are required for automatic call tracking to work correctly."
         }
 }
 
 @HiltViewModel
 class OnboardingViewModel @Inject constructor(
     private val accessManager: AppAccessManager,
-    private val onboardingPreferences: OnboardingPreferences
+    private val onboardingPreferences: OnboardingPreferences,
+    private val batteryOptimizationManager: BatteryOptimizationManager
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(buildState())
@@ -76,7 +81,10 @@ class OnboardingViewModel @Inject constructor(
     private fun buildState(): OnboardingUiState {
         return OnboardingUiState(
             showOnboarding = !onboardingPreferences.isCompleted(),
-            access = accessManager.getState()
+            access = accessManager.getState(),
+            isIgnoringBatteryOptimizations = batteryOptimizationManager.isIgnoringBatteryOptimizations(),
+            isBatteryOptimizationSupported = batteryOptimizationManager.isBatteryOptimizationSupported(),
+            manufacturerName = batteryOptimizationManager.manufacturerName()
         )
     }
 }
