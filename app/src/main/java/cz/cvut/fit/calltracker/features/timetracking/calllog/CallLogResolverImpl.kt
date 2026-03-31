@@ -18,6 +18,7 @@ class CallLogResolverImpl @Inject constructor(
     ): ResolvedCallLogEntry? = withContext(Dispatchers.IO) {
 
         val projection = arrayOf(
+            CallLog.Calls._ID,
             CallLog.Calls.NUMBER,
             CallLog.Calls.TYPE,
             CallLog.Calls.DATE,
@@ -39,13 +40,15 @@ class CallLogResolverImpl @Inject constructor(
 
             if (!cursor.moveToFirst()) return@withContext null
 
-            val number = cursor.getString(0)
-            val type = cursor.getInt(1)
-            val date = cursor.getLong(2)
-            val duration = cursor.getLong(3)
-            val name = cursor.getString(4)
+            val id = cursor.getLong(0).toString()
+            val number = cursor.getString(1)
+            val type = cursor.getInt(2)
+            val date = cursor.getLong(3)
+            val duration = cursor.getLong(4)
+            val name = cursor.getString(5)
 
             ResolvedCallLogEntry(
+                id = id,
                 number = number,
                 type = type,
                 startAtMillis = date,

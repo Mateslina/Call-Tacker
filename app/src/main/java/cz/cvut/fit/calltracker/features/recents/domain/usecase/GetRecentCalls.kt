@@ -9,6 +9,11 @@ class GetRecentCalls @Inject constructor(
 ) {
     suspend operator fun invoke(
         offset: Int,
-        limit: Int
-    ): List<CallLogEntry> = repository.getRecentCallsPage(offset = offset, limit = limit)
+        limit: Int,
+        forceRefresh: Boolean = false
+    ): List<CallLogEntry> = repository.getRecentCallsPage(
+        offset = offset,
+        limit = limit,
+        forceRefresh = forceRefresh
+    )
 }

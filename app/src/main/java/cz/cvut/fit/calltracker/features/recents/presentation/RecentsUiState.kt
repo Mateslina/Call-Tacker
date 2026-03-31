@@ -5,6 +5,7 @@ import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 
 data class RecentsUiState(
     val isLoading: Boolean = false,
+    val isRefreshing: Boolean = false,
     val isLoadingMore: Boolean = false,
     val isSearchingAll: Boolean = false,
     val isSyncingExportedCalls: Boolean = false,

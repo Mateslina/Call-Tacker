@@ -22,25 +22,34 @@ class CallLogRepositoryImpl @Inject constructor(
 
     override suspend fun getRecentCallsPage(
         offset: Int,
-        limit: Int
+        limit: Int,
+        forceRefresh: Boolean
     ): List<CallLogEntry> {
         val now = System.currentTimeMillis()
 
-        cacheMutex.withLock {
-            val neededSize = offset + limit
-            val cacheIsFresh =
-                cachedItems.isNotEmpty() &&
-                        cachedItems.size >= neededSize &&
-                        (now - cachedAtMillis) <= cacheTtlMillis
+        if (!forceRefresh) {
+            cacheMutex.withLock {
+                val neededSize = offset + limit
+                val cacheIsFresh =
+                    cachedItems.isNotEmpty() &&
+                            cachedItems.size >= neededSize &&
+                            (now - cachedAtMillis) <= cacheTtlMillis
 
-            if (cacheIsFresh) {
-                return cachedItems.drop(offset).take(limit)
+                if (cacheIsFresh) {
+                    return cachedItems.drop(offset).take(limit)
+                }
             }
         }
 
         val freshPage = ds.loadCallsPage(offset = offset, limit = limit)
 
         cacheMutex.withLock {
+            if (offset == 0 || forceRefresh) {
+                cachedItems = freshPage.distinctBy { it.id }
+                cachedAtMillis = System.currentTimeMillis()
+                return freshPage
+            }
+
             val prefix = if (offset <= cachedItems.size) {
                 cachedItems.take(offset)
             } else {

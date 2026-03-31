@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import cz.cvut.fit.calltracker.core.access.AppAccessManager
 import cz.cvut.fit.calltracker.core.access.AppPermission
+import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.features.contacts.domain.usecase.GetContactByPhoneNumber
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.recents.domain.usecase.GetRecentCalls
@@ -28,12 +29,14 @@ class RecentsViewModel @Inject constructor(
     private val getContactByPhoneNumber: GetContactByPhoneNumber,
     private val accessManager: AppAccessManager,
     private val exportedCallsStore: ExportedCallsStore,
-    private val exportedCallsSyncer: ExportedCallsSyncer
+    private val exportedCallsSyncer: ExportedCallsSyncer,
+    private val timesmithRepository: TimesmithRepository
 ) : ViewModel() {
 
     companion object {
         private const val PAGE_SIZE = 100
         private const val SEARCH_DEBOUNCE_MS = 300L
+        private const val CACHE_RECONCILE_DEBOUNCE_MS = 250L
     }
 
     private val _state = MutableStateFlow(RecentsUiState().withDerivedValues())
@@ -46,15 +49,22 @@ class RecentsViewModel @Inject constructor(
     private var hasLoadedOnce = false
     private var searchJob: Job? = null
     private var syncJob: Job? = null
+    private var cacheReconcileJob: Job? = null
 
     private var isTimesmithLoggedIn = false
     private var hasSyncedForCurrentLogin = false
-
 
     init {
         exportedCallsStore.observeExportedCallLogIds()
             .onEach { exportedIds ->
                 updateState { it.copy(exportedCallLogIds = exportedIds) }
+            }
+            .launchIn(viewModelScope)
+
+        timesmithRepository.observeTrackedTimeEntries()
+            .onEach {
+                if (!isTimesmithLoggedIn) return@onEach
+                scheduleCacheReconciliation()
             }
             .launchIn(viewModelScope)
     }
@@ -70,17 +80,36 @@ class RecentsViewModel @Inject constructor(
                 if (!access.hasReadCallLog) {
                     clearForMissingReadCallLogPermission()
                 } else {
-                    updateState {
-                        it.copy(hasReadCallLogPermission = true)
-                    }
+                    updateState { it.copy(hasReadCallLogPermission = true) }
 
                     if (!hasLoadedOnce || _state.value.items.isEmpty()) {
-                        loadInitial()
+                        loadInitial(
+                            forceRefresh = false,
+                            isPullRefresh = false,
+                            syncExportedFromRemoteAfterLoad = isTimesmithLoggedIn
+                        )
+                    } else if (isTimesmithLoggedIn) {
+                        scheduleCacheReconciliation()
                     }
                 }
 
-                if (isTimesmithLoggedIn && !hasSyncedForCurrentLogin) {
-                    syncExportedCallsFromRemote()
+                if (isTimesmithLoggedIn && !hasSyncedForCurrentLogin && _state.value.items.isNotEmpty()) {
+                    syncExportedCallsFromRemote(localCalls = _state.value.items)
+                }
+            }
+
+            RecentsUiEvent.PullToRefreshRequested -> {
+                val access = accessManager.getState()
+
+                if (!access.hasReadCallLog) {
+                    clearForMissingReadCallLogPermission()
+                } else {
+                    updateState { it.copy(hasReadCallLogPermission = true) }
+                    loadInitial(
+                        forceRefresh = true,
+                        isPullRefresh = true,
+                        syncExportedFromRemoteAfterLoad = isTimesmithLoggedIn
+                    )
                 }
             }
 
@@ -94,11 +123,13 @@ class RecentsViewModel @Inject constructor(
                     return
                 }
 
-                updateState {
-                    it.copy(hasReadCallLogPermission = true)
-                }
+                updateState { it.copy(hasReadCallLogPermission = true) }
 
-                loadInitial()
+                loadInitial(
+                    forceRefresh = true,
+                    isPullRefresh = false,
+                    syncExportedFromRemoteAfterLoad = isTimesmithLoggedIn
+                )
             }
 
             is RecentsUiEvent.OpenContactDetailRequested -> {
@@ -131,22 +162,16 @@ class RecentsViewModel @Inject constructor(
             }
 
             is RecentsUiEvent.SearchQueryChanged -> {
-                updateState {
-                    it.copy(searchQuery = event.query)
-                }
+                updateState { it.copy(searchQuery = event.query) }
                 scheduleSearchLoadIfNeeded()
             }
 
             is RecentsUiEvent.DirectionFilterSelected -> {
-                updateState {
-                    it.copy(directionFilter = event.filter)
-                }
+                updateState { it.copy(directionFilter = event.filter) }
             }
 
             is RecentsUiEvent.ExportFilterSelected -> {
-                updateState {
-                    it.copy(exportFilter = event.filter)
-                }
+                updateState { it.copy(exportFilter = event.filter) }
             }
 
             is RecentsUiEvent.TimesmithLoginStateChanged -> {
@@ -159,6 +184,7 @@ class RecentsViewModel @Inject constructor(
                     current.searchQuery.isBlank() &&
                     current.hasMoreToLoad &&
                     !current.isLoading &&
+                    !current.isRefreshing &&
                     !current.isLoadingMore &&
                     !current.isSearchingAll
                 ) {
@@ -187,6 +213,7 @@ class RecentsViewModel @Inject constructor(
             isTimesmithLoggedIn = false
             hasSyncedForCurrentLogin = false
             syncJob?.cancel()
+            cacheReconcileJob?.cancel()
             updateState { it.copy(isSyncingExportedCalls = false) }
             return
         }
@@ -198,12 +225,17 @@ class RecentsViewModel @Inject constructor(
             hasSyncedForCurrentLogin = false
         }
 
+        scheduleCacheReconciliation()
+
         if (!hasSyncedForCurrentLogin) {
-            syncExportedCallsFromRemote()
+            syncExportedCallsFromRemote(localCalls = _state.value.items)
         }
     }
 
-    private fun syncExportedCallsFromRemote() {
+    private fun syncExportedCallsFromRemote(
+        localCalls: List<CallLogEntry>? = null,
+        showErrorMessage: Boolean = true
+    ) {
         if (!isTimesmithLoggedIn) return
         if (syncJob?.isActive == true) return
 
@@ -216,21 +248,38 @@ class RecentsViewModel @Inject constructor(
             }
 
             try {
-                exportedCallsSyncer.syncRecentExportedCalls()
+                exportedCallsSyncer.syncRecentExportedCalls(localCalls = localCalls)
                 hasSyncedForCurrentLogin = true
                 refreshExportedFlags()
 
-                updateState {
-                    it.copy(isSyncingExportedCalls = false)
-                }
+                updateState { it.copy(isSyncingExportedCalls = false) }
             } catch (_: Exception) {
                 updateState {
                     it.copy(
                         isSyncingExportedCalls = false,
-                        message = "Failed to sync exported calls"
+                        message = if (showErrorMessage) {
+                            "Failed to sync exported calls"
+                        } else {
+                            it.message
+                        }
                     )
                 }
             }
+        }
+    }
+
+    private fun scheduleCacheReconciliation() {
+        if (!isTimesmithLoggedIn) return
+        if (!accessManager.getState().hasReadCallLog) return
+
+        cacheReconcileJob?.cancel()
+        cacheReconcileJob = viewModelScope.launch {
+            delay(CACHE_RECONCILE_DEBOUNCE_MS)
+            runCatching {
+                val localCalls = _state.value.items.takeIf { it.isNotEmpty() }
+                exportedCallsSyncer.reconcileRecentExportedCallsFromCache(localCalls = localCalls)
+            }
+            refreshExportedFlags()
         }
     }
 
@@ -251,6 +300,7 @@ class RecentsViewModel @Inject constructor(
                 snapshot.searchQuery.isNotBlank() &&
                 snapshot.hasMoreToLoad &&
                 !snapshot.isLoading &&
+                !snapshot.isRefreshing &&
                 !snapshot.isLoadingMore &&
                 !snapshot.isSearchingAll
             ) {
@@ -267,24 +317,22 @@ class RecentsViewModel @Inject constructor(
 
     private fun syncAccessFlags() {
         val access = accessManager.getState()
-        updateState {
-            it.copy(hasReadCallLogPermission = access.hasReadCallLog)
-        }
+        updateState { it.copy(hasReadCallLogPermission = access.hasReadCallLog) }
     }
 
     private fun refreshExportedFlags() {
-        updateState {
-            it.copy(exportedCallLogIds = exportedCallsStore.getExportedCallLogIds())
-        }
+        updateState { it.copy(exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()) }
     }
 
     private fun clearForMissingReadCallLogPermission(message: String? = null) {
         hasLoadedOnce = false
         searchJob?.cancel()
+        cacheReconcileJob?.cancel()
 
         updateState {
             it.copy(
                 isLoading = false,
+                isRefreshing = false,
                 isLoadingMore = false,
                 isSearchingAll = false,
                 isSyncingExportedCalls = false,
@@ -323,14 +371,27 @@ class RecentsViewModel @Inject constructor(
         }
     }
 
-    private fun loadInitial() {
+    private fun loadInitial(
+        forceRefresh: Boolean,
+        isPullRefresh: Boolean,
+        syncExportedFromRemoteAfterLoad: Boolean
+    ) {
         val current = _state.value
-        if (current.isLoading || current.isLoadingMore || current.isSearchingAll) return
+        if (
+            current.isLoading ||
+            current.isRefreshing ||
+            current.isLoadingMore ||
+            current.isSearchingAll
+        ) {
+            return
+        }
 
         viewModelScope.launch {
             updateState {
                 it.copy(
-                    isLoading = true,
+                    hasReadCallLogPermission = true,
+                    isLoading = !isPullRefresh,
+                    isRefreshing = isPullRefresh,
                     isLoadingMore = false,
                     isSearchingAll = false,
                     message = null
@@ -338,7 +399,11 @@ class RecentsViewModel @Inject constructor(
             }
 
             try {
-                val data = getRecentCalls(offset = 0, limit = PAGE_SIZE)
+                val data = getRecentCalls(
+                    offset = 0,
+                    limit = PAGE_SIZE,
+                    forceRefresh = forceRefresh
+                )
                 val unique = data.distinctBy(CallLogEntry::id)
                 hasLoadedOnce = true
 
@@ -346,6 +411,7 @@ class RecentsViewModel @Inject constructor(
                     it.copy(
                         hasReadCallLogPermission = true,
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
                         isSearchingAll = false,
                         items = unique,
@@ -358,13 +424,29 @@ class RecentsViewModel @Inject constructor(
                 if (_state.value.searchQuery.isNotBlank() && _state.value.hasMoreToLoad) {
                     scheduleSearchLoadIfNeeded()
                 }
+
+                if (isTimesmithLoggedIn) {
+                    scheduleCacheReconciliation()
+                }
+
+                if (syncExportedFromRemoteAfterLoad && isTimesmithLoggedIn) {
+                    syncExportedCallsFromRemote(
+                        localCalls = unique,
+                        showErrorMessage = false
+                    )
+                }
             } catch (_: Exception) {
                 updateState {
                     it.copy(
                         isLoading = false,
+                        isRefreshing = false,
                         isLoadingMore = false,
                         isSearchingAll = false,
-                        message = "Failed to load recents"
+                        message = if (isPullRefresh) {
+                            "Failed to refresh recents"
+                        } else {
+                            "Failed to load recents"
+                        }
                     )
                 }
             }
@@ -375,6 +457,7 @@ class RecentsViewModel @Inject constructor(
         val current = _state.value
         if (
             current.isLoading ||
+            current.isRefreshing ||
             current.isLoadingMore ||
             current.isSearchingAll ||
             !current.hasMoreToLoad
@@ -393,7 +476,11 @@ class RecentsViewModel @Inject constructor(
             }
 
             try {
-                val page = getRecentCalls(offset = offset, limit = PAGE_SIZE)
+                val page = getRecentCalls(
+                    offset = offset,
+                    limit = PAGE_SIZE,
+                    forceRefresh = false
+                )
 
                 updateState { state ->
                     val merged = (state.items + page).distinctBy(CallLogEntry::id)
@@ -404,6 +491,10 @@ class RecentsViewModel @Inject constructor(
                         hasMoreToLoad = page.size == PAGE_SIZE,
                         exportedCallLogIds = exportedCallsStore.getExportedCallLogIds()
                     )
+                }
+
+                if (isTimesmithLoggedIn) {
+                    scheduleCacheReconciliation()
                 }
             } catch (_: Exception) {
                 updateState {
@@ -420,6 +511,7 @@ class RecentsViewModel @Inject constructor(
         val current = _state.value
         if (
             current.isLoading ||
+            current.isRefreshing ||
             current.isSearchingAll ||
             !current.hasMoreToLoad
         ) {
@@ -442,7 +534,8 @@ class RecentsViewModel @Inject constructor(
 
                     val page = getRecentCalls(
                         offset = snapshot.currentOffset,
-                        limit = PAGE_SIZE
+                        limit = PAGE_SIZE,
+                        forceRefresh = false
                     )
 
                     updateState { state ->
@@ -455,15 +548,17 @@ class RecentsViewModel @Inject constructor(
                         )
                     }
 
+                    if (isTimesmithLoggedIn) {
+                        scheduleCacheReconciliation()
+                    }
+
                     if (page.isEmpty()) {
                         updateState { it.copy(hasMoreToLoad = false) }
                         break
                     }
                 }
 
-                updateState {
-                    it.copy(isSearchingAll = false)
-                }
+                updateState { it.copy(isSearchingAll = false) }
             } catch (_: Exception) {
                 updateState {
                     it.copy(

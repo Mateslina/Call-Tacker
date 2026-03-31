@@ -4,6 +4,7 @@ import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 
 sealed interface RecentsUiEvent {
     data object ScreenOpened : RecentsUiEvent
+    data object PullToRefreshRequested : RecentsUiEvent
 
     data class ReadCallLogPermissionResult(val granted: Boolean) : RecentsUiEvent
     data class ReadContactsPermissionResult(val granted: Boolean) : RecentsUiEvent

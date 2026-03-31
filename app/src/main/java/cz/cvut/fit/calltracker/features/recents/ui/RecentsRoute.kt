@@ -27,7 +27,6 @@ import cz.cvut.fit.calltracker.core.access.AppAccessViewModel
 import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
 import cz.cvut.fit.calltracker.core.di.TimesmithEntryPoint
-import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.core.permissions.ui.PermissionGate
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
@@ -181,6 +180,9 @@ fun RecentsRoute(
                     },
                     onOpenTimeEntryDetail = onOpenTimeEntryDetail,
                     onOpenTimeEntryGroupDetail = onOpenTimeEntryGroupDetail,
+                    onPullToRefresh = {
+                        viewModel.onEvent(RecentsUiEvent.PullToRefreshRequested)
+                    },
                     onReachedListEnd = {
                         viewModel.onEvent(RecentsUiEvent.ReachedListEnd)
                     },

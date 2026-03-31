@@ -159,20 +159,35 @@ class TimesmithRepositoryImpl @Inject constructor(
             return
         }
 
-        val response = api.getTimeEntries(
-            limit = pageSize,
-            offset = 0,
-            tagId = syncTagId
-        )
+        val allEntries = mutableListOf<TimesmithTimeEntry>()
+        var offset = 0
 
-        val entries = response.entries
+        while (true) {
+            val response = api.getTimeEntries(
+                limit = pageSize,
+                offset = offset,
+                tagId = syncTagId
+            )
+
+            val pageEntries = response.entries
+            if (pageEntries.isEmpty()) {
+                break
+            }
+
+            allEntries += pageEntries
+            offset += pageEntries.size
+
+            if (pageEntries.size < pageSize || offset >= response.total) {
+                break
+            }
+        }
 
         timeEntryDao.clearEntryTagRefs()
         timeEntryDao.clearEntries()
-        insertEntries(entries)
+        insertEntries(allEntries)
 
-        currentOffset = entries.size
-        canLoadMore = entries.size >= pageSize
+        currentOffset = allEntries.size
+        canLoadMore = false
 
         updateCacheTimestamp(TimesmithCachePolicy.CACHE_KEY_ENTRIES)
     }
@@ -407,6 +422,7 @@ class TimesmithRepositoryImpl @Inject constructor(
         } else {
             timeEntryDao.deleteTagRefsForEntries(listOf(entry.id))
             timeEntryDao.deleteEntriesByIds(listOf(entry.id))
+            exportedCallsStore.unmarkExportedByTimeEntryIds(listOf(entry.id))
         }
 
         currentOffset = timeEntryDao.getEntryCount()
@@ -460,11 +476,14 @@ class TimesmithRepositoryImpl @Inject constructor(
 
         timeEntryDao.clearEntryTagRefs()
         timeEntryDao.clearEntries()
-
         metadataDao.clearProjects()
         metadataDao.clearTags()
         metadataDao.clearWorkspaces()
         metadataDao.clearCacheMetadata()
+        exportedCallsStore.syncRecentMappings(
+            currentMappings = emptyMap(),
+            recentCallLogIds = exportedCallsStore.getExportedCallLogIds()
+        )
     }
 
     private suspend fun getCacheTimestamp(key: String): Long? {

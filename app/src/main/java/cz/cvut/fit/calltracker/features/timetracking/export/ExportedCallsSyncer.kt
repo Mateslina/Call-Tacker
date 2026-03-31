@@ -11,6 +11,7 @@ import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.math.abs
+import kotlinx.coroutines.flow.first
 
 @Singleton
 class ExportedCallsSyncer @Inject constructor(
@@ -19,18 +20,21 @@ class ExportedCallsSyncer @Inject constructor(
     private val exportedCallsStore: ExportedCallsStore
 ) {
 
-    suspend fun syncRecentExportedCalls(): Int {
+    suspend fun syncRecentExportedCalls(
+        localCalls: List<CallLogEntry>? = null
+    ): Int {
         if (!timesmithRepository.isLoggedIn()) return 0
 
         timesmithRepository.refreshTags(force = false)
 
         val fromInstant = Instant.now().minus(SYNC_WINDOW_DAYS, ChronoUnit.DAYS)
-        val localCalls = loadRecentLocalCalls(
+        val recentLocalCalls = sanitizeLocalCalls(
+            localCalls = localCalls,
             fromEpochMillis = fromInstant.toEpochMilli()
         )
-        val recentLocalCallIds = localCalls.map(CallLogEntry::id)
+        val recentLocalCallIds = recentLocalCalls.map(CallLogEntry::id)
 
-        if (localCalls.isEmpty()) {
+        if (recentLocalCalls.isEmpty()) {
             return 0
         }
 
@@ -52,25 +56,98 @@ class ExportedCallsSyncer @Inject constructor(
             fromIso = fromInstant.toString()
         )
 
-        val matched = if (remoteEntries.isEmpty()) {
-            emptyMap()
-        } else {
-            matchRemoteEntriesToLocalCalls(
-                localCalls = localCalls,
-                remoteEntries = remoteEntries
-            )
-        }
+        val matched = matchEntriesToCalls(
+            localCalls = recentLocalCalls,
+            entries = remoteEntries
+        )
+
+        val reconciledMappings = buildAuthoritativeMappings(
+            localCalls = recentLocalCalls,
+            matchedMappings = matched,
+            remoteEntries = remoteEntries
+        )
 
         exportedCallsStore.syncRecentMappings(
-            currentMappings = matched,
+            currentMappings = reconciledMappings,
             recentCallLogIds = recentLocalCallIds
         )
 
         Log.d(
             TAG,
-            "syncRecentExportedCalls: restored ${matched.size} exported calls and reconciled deletions"
+            "syncRecentExportedCalls: restored ${reconciledMappings.size} exported calls and reconciled deletions"
         )
-        return matched.size
+        return reconciledMappings.size
+    }
+
+    suspend fun reconcileRecentExportedCallsFromCache(
+        localCalls: List<CallLogEntry>? = null
+    ): Int {
+        if (!timesmithRepository.isLoggedIn()) return 0
+
+        val fromEpochMillis = Instant.now()
+            .minus(SYNC_WINDOW_DAYS, ChronoUnit.DAYS)
+            .toEpochMilli()
+
+        val recentLocalCalls = sanitizeLocalCalls(
+            localCalls = localCalls,
+            fromEpochMillis = fromEpochMillis
+        )
+        if (recentLocalCalls.isEmpty()) {
+            return 0
+        }
+
+        val cachedEntries = timesmithRepository.observeTrackedTimeEntries()
+            .first()
+            .filter { it.id.isNotBlank() }
+
+        if (cachedEntries.isEmpty()) {
+            return 0
+        }
+
+        val matched = matchEntriesToCalls(
+            localCalls = recentLocalCalls,
+            entries = cachedEntries
+        )
+
+        if (matched.isEmpty()) {
+            return 0
+        }
+
+        val newMappings = linkedMapOf<String, String>()
+        matched.forEach { (callLogId, timeEntryId) ->
+            val existingTimeEntryId = exportedCallsStore.getExportedTimeEntryId(callLogId)
+            if (existingTimeEntryId.isNullOrBlank() || existingTimeEntryId != timeEntryId) {
+                newMappings[callLogId] = timeEntryId
+            }
+        }
+
+        if (newMappings.isNotEmpty()) {
+            exportedCallsStore.markExported(newMappings)
+        }
+
+        Log.d(
+            TAG,
+            "reconcileRecentExportedCallsFromCache: restored ${newMappings.size} missing exported mappings from local cache"
+        )
+        return newMappings.size
+    }
+
+    private suspend fun sanitizeLocalCalls(
+        localCalls: List<CallLogEntry>?,
+        fromEpochMillis: Long
+    ): List<CallLogEntry> {
+        val source = localCalls ?: loadRecentLocalCalls(fromEpochMillis = fromEpochMillis)
+
+        return source
+            .asSequence()
+            .filter { call ->
+                call.id.isNotBlank() &&
+                        call.dateMillis >= fromEpochMillis &&
+                        call.durationSeconds >= 1L
+            }
+            .distinctBy { it.id }
+            .sortedBy { it.dateMillis }
+            .toList()
     }
 
     private suspend fun loadRecentLocalCalls(
@@ -80,7 +157,7 @@ class ExportedCallsSyncer @Inject constructor(
         var offset = 0
 
         while (true) {
-            val page = getRecentCalls(offset = offset, limit = LOCAL_PAGE_SIZE)
+            val page = getRecentCalls(offset = offset, limit = LOCAL_PAGE_SIZE, forceRefresh = false)
             if (page.isEmpty()) break
 
             val filteredPage = page.filter { call ->
@@ -133,44 +210,151 @@ class ExportedCallsSyncer @Inject constructor(
         return result
     }
 
-    private fun matchRemoteEntriesToLocalCalls(
+    private fun matchEntriesToCalls(
         localCalls: List<CallLogEntry>,
-        remoteEntries: List<TimesmithTimeEntry>
+        entries: List<TimesmithTimeEntry>
     ): Map<String, String> {
-        val usedLocalCallIds = mutableSetOf<String>()
+        if (localCalls.isEmpty() || entries.isEmpty()) {
+            return emptyMap()
+        }
+
+        val entryById = entries.associateBy { it.id }
         val matched = linkedMapOf<String, String>()
+        val usedCallIds = mutableSetOf<String>()
+        val usedEntryIds = mutableSetOf<String>()
 
-        remoteEntries
-            .sortedBy { parseEpochMillis(it.startTime) ?: Long.MAX_VALUE }
-            .forEach { remoteEntry ->
-                val remoteStartMillis = parseEpochMillis(remoteEntry.startTime) ?: return@forEach
-                val remoteDurationSeconds = resolveDurationSeconds(remoteEntry) ?: return@forEach
-                val remoteNormalizedNumber = PhoneNumberNormalizer.normalize(remoteEntry.description)
+        localCalls.forEach { call ->
+            val existingTimeEntryId = exportedCallsStore.getExportedTimeEntryId(call.id)
+                ?.trim()
+                .orEmpty()
 
-                val timeAndDurationCandidates = localCalls.filter { localCall ->
-                    localCall.id !in usedLocalCallIds &&
-                            abs(localCall.dateMillis - remoteStartMillis) <= START_TIME_TOLERANCE_MILLIS &&
-                            abs(localCall.durationSeconds - remoteDurationSeconds) <= DURATION_TOLERANCE_SECONDS
-                }
+            if (existingTimeEntryId.isBlank()) return@forEach
 
-                val finalCandidates = if (remoteNormalizedNumber != null) {
-                    timeAndDurationCandidates.filter { localCall ->
-                        PhoneNumberNormalizer.normalize(localCall.number) == remoteNormalizedNumber
-                    }.ifEmpty {
-                        timeAndDurationCandidates
-                    }
-                } else {
-                    timeAndDurationCandidates
-                }
+            val existingEntry = entryById[existingTimeEntryId] ?: return@forEach
+            val score = calculateMatchScore(call, existingEntry) ?: return@forEach
 
-                if (finalCandidates.size == 1) {
-                    val matchedCall = finalCandidates.first()
-                    usedLocalCallIds += matchedCall.id
-                    matched[matchedCall.id] = remoteEntry.id
+            matched[call.id] = existingEntry.id
+            usedCallIds += call.id
+            usedEntryIds += existingEntry.id
+
+            Log.d(
+                TAG,
+                "matchEntriesToCalls: preserved existing mapping callLogId=${call.id}, timeEntryId=${existingEntry.id}, score=$score"
+            )
+        }
+
+        val candidates = buildList {
+            entries.forEach { entry ->
+                if (entry.id in usedEntryIds) return@forEach
+
+                localCalls.forEach { call ->
+                    if (call.id in usedCallIds) return@forEach
+
+                    val score = calculateMatchScore(call, entry) ?: return@forEach
+                    add(EntryCallCandidate(call.id, entry.id, score))
                 }
             }
+        }.sortedBy { it.score }
+
+        candidates.forEach { candidate ->
+            if (candidate.callLogId in usedCallIds || candidate.timeEntryId in usedEntryIds) {
+                return@forEach
+            }
+
+            matched[candidate.callLogId] = candidate.timeEntryId
+            usedCallIds += candidate.callLogId
+            usedEntryIds += candidate.timeEntryId
+        }
 
         return matched
+    }
+
+    private suspend fun buildAuthoritativeMappings(
+        localCalls: List<CallLogEntry>,
+        matchedMappings: Map<String, String>,
+        remoteEntries: List<TimesmithTimeEntry>
+    ): Map<String, String> {
+        val remoteEntryIds = remoteEntries
+            .map { it.id.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        val cachedTrackedEntryIds = timesmithRepository.observeTrackedTimeEntries()
+            .first()
+            .map { it.id.trim() }
+            .filter { it.isNotBlank() }
+            .toSet()
+
+        val reconciled = linkedMapOf<String, String>()
+
+        localCalls.forEach { call ->
+            val matchedTimeEntryId = matchedMappings[call.id]
+            if (!matchedTimeEntryId.isNullOrBlank()) {
+                reconciled[call.id] = matchedTimeEntryId
+                return@forEach
+            }
+
+            val existingTimeEntryId = exportedCallsStore.getExportedTimeEntryId(call.id)
+                ?.trim()
+                .orEmpty()
+
+            if (
+                existingTimeEntryId.isNotBlank() &&
+                (existingTimeEntryId in remoteEntryIds || existingTimeEntryId in cachedTrackedEntryIds)
+            ) {
+                reconciled[call.id] = existingTimeEntryId
+            }
+        }
+
+        return reconciled
+    }
+
+    private fun calculateMatchScore(
+        call: CallLogEntry,
+        entry: TimesmithTimeEntry
+    ): Long? {
+        val remoteStartMillis = parseEpochMillis(entry.startTime) ?: return null
+        val remoteDurationSeconds = resolveDurationSeconds(entry) ?: return null
+
+        val startDiff = abs(call.dateMillis - remoteStartMillis)
+        if (startDiff > START_TIME_TOLERANCE_MILLIS) {
+            return null
+        }
+
+        val durationDiff = abs(call.durationSeconds - remoteDurationSeconds)
+        if (durationDiff > DURATION_TOLERANCE_SECONDS) {
+            return null
+        }
+
+        val localNumber = PhoneNumberNormalizer.normalize(call.number)
+        val remoteNumbers = extractNormalizedNumbers(entry)
+
+        if (remoteNumbers.isNotEmpty() && localNumber != null && localNumber !in remoteNumbers) {
+            return null
+        }
+
+        val numberPenalty = when {
+            localNumber == null -> 0L
+            remoteNumbers.isEmpty() -> NUMBER_UNKNOWN_PENALTY
+            localNumber in remoteNumbers -> 0L
+            else -> NUMBER_MISMATCH_PENALTY
+        }
+
+        return startDiff + (durationDiff * 1_000L) + numberPenalty
+    }
+
+    private fun extractNormalizedNumbers(entry: TimesmithTimeEntry): Set<String> {
+        return buildSet {
+            extractNormalizedNumbersFromText(entry.description).forEach(::add)
+        }
+    }
+
+    private fun extractNormalizedNumbersFromText(text: String?): Set<String> {
+        if (text.isNullOrBlank()) return emptySet()
+
+        return PHONE_PATTERN.findAll(text)
+            .mapNotNull { match -> PhoneNumberNormalizer.normalize(match.value) }
+            .toSet()
     }
 
     private fun parseEpochMillis(value: String?): Long? {
@@ -190,13 +374,22 @@ class ExportedCallsSyncer @Inject constructor(
         return (endMillis - startMillis) / 1000L
     }
 
+    private data class EntryCallCandidate(
+        val callLogId: String,
+        val timeEntryId: String,
+        val score: Long
+    )
+
     private companion object {
         private const val TAG = "ExportedCallsSyncer"
         private const val LOCAL_PAGE_SIZE = 100
         private const val REMOTE_PAGE_SIZE = 100
         private const val SYNC_WINDOW_DAYS = 90L
-        private const val START_TIME_TOLERANCE_MILLIS = 1_500L
-        private const val DURATION_TOLERANCE_SECONDS = 1L
+        private const val START_TIME_TOLERANCE_MILLIS = 15_000L
+        private const val DURATION_TOLERANCE_SECONDS = 15L
+        private const val NUMBER_UNKNOWN_PENALTY = 5_000L
+        private const val NUMBER_MISMATCH_PENALTY = 100_000L
         private const val CALL_TRACKER_SYNC_TAG_NAME = "CallTracker"
+        private val PHONE_PATTERN = Regex("""\+?\d[\d\s().-]{5,}\d""")
     }
 }

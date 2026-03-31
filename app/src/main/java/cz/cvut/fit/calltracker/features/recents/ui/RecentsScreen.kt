@@ -18,6 +18,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
@@ -25,6 +26,7 @@ import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -45,10 +47,10 @@ import cz.cvut.fit.calltracker.features.recents.presentation.RecentsUiState
 import cz.cvut.fit.calltracker.features.recents.presentation.buildRecentSections
 import cz.cvut.fit.calltracker.features.recents.presentation.formatDuration
 import cz.cvut.fit.calltracker.features.recents.presentation.formatPhoneNumberForDisplay
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
-import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 
 private sealed interface SelectedRecentSheetTarget {
     data class Group(val group: GroupedRecentCall) : SelectedRecentSheetTarget
@@ -59,6 +61,7 @@ private const val INITIAL_EXPANDED_CHILDREN = 6
 private const val EXPANDED_CHILDREN_STEP = 12
 private const val EXPANSION_CHUNK_DELAY_MS = 40L
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun RecentsScreen(
     contentPadding: PaddingValues,
@@ -79,6 +82,7 @@ fun RecentsScreen(
         groupTitle: String,
         groupDurationSeconds: Long
     ) -> Unit,
+    onPullToRefresh: () -> Unit,
     onReachedListEnd: () -> Unit,
     onMessageShown: () -> Unit
 ) {
@@ -124,6 +128,7 @@ fun RecentsScreen(
         listState,
         state.hasMoreToLoad,
         state.isLoading,
+        state.isRefreshing,
         state.isLoadingMore,
         state.isSearchingAll,
         state.searchQuery
@@ -144,6 +149,7 @@ fun RecentsScreen(
                     state.searchQuery.isBlank() &&
                     state.hasMoreToLoad &&
                     !state.isLoading &&
+                    !state.isRefreshing &&
                     !state.isLoadingMore &&
                     !state.isSearchingAll
                 ) {
@@ -155,175 +161,182 @@ fun RecentsScreen(
     Scaffold(
         snackbarHost = { SnackbarHost(hostState = snackbarHostState) }
     ) { inner ->
-        LazyColumn(
-            state = listState,
+        PullToRefreshBox(
+            isRefreshing = state.isRefreshing,
+            onRefresh = onPullToRefresh,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(inner)
-                .padding(contentPadding)
-                .windowInsetsPadding(WindowInsets.navigationBars)
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            item(key = "top_bar") {
-                RecentsTopSection(
-                    state = state,
-                    onOpenSettings = onOpenSettings,
-                    onSearchQueryChanged = onSearchQueryChanged,
-                    onDirectionFilterSelected = onDirectionFilterSelected,
-                    onExportFilterSelected = onExportFilterSelected
-                )
-            }
-
-            when {
-                !state.hasReadCallLogPermission -> {
-                    item(key = "missing_permission") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            MissingRecentsPermissionState(
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
+            LazyColumn(
+                state = listState,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(contentPadding)
+                    .windowInsetsPadding(WindowInsets.navigationBars)
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                item(key = "top_bar") {
+                    RecentsTopSection(
+                        state = state,
+                        onOpenSettings = onOpenSettings,
+                        onSearchQueryChanged = onSearchQueryChanged,
+                        onDirectionFilterSelected = onDirectionFilterSelected,
+                        onExportFilterSelected = onExportFilterSelected
+                    )
                 }
 
-                state.isLoading && state.items.isEmpty() -> {
-                    item(key = "loading") {
-                        Box(
-                            modifier = Modifier
-                                .fillParentMaxWidth()
-                                .padding(top = 80.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            CircularProgressIndicator()
-                        }
-                    }
-                }
-
-                state.items.isEmpty() -> {
-                    item(key = "empty_all") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            EmptyRecentsState(
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                state.visibleItems.isEmpty() -> {
-                    item(key = "empty_filtered") {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 24.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            EmptyFilteredRecentsState(
-                                title = state.emptyStateTitle,
-                                description = state.emptyStateDescription,
-                                modifier = Modifier.fillMaxWidth()
-                            )
-                        }
-                    }
-                }
-
-                else -> {
-                    sections.forEach { section ->
-                        item(key = "header_${section.title}") {
-                            Text(
-                                text = section.title,
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
-                            )
-                        }
-
-                        items(
-                            items = section.items,
-                            key = { it.key }
-                        ) { row ->
-                            val isExpanded = expandedGroups[row.key] == true
-                            val visibleExpandedEntries = expandedVisibleCounts[row.key] ?: 0
-                            val isExpansionLoading = expansionLoadingStates[row.key] == true
-
-                            LaunchedEffect(row.key, isExpanded, row.entries.size) {
-                                if (!isExpanded || row.entries.size <= 1) {
-                                    expansionLoadingStates[row.key] = false
-                                    return@LaunchedEffect
-                                }
-
-                                val initialCount = minOf(INITIAL_EXPANDED_CHILDREN, row.entries.size)
-                                if ((expandedVisibleCounts[row.key] ?: 0) < initialCount) {
-                                    expandedVisibleCounts[row.key] = initialCount
-                                }
-
-                                var currentCount = expandedVisibleCounts[row.key] ?: initialCount
-                                expansionLoadingStates[row.key] = currentCount < row.entries.size
-
-                                while ((expandedGroups[row.key] == true) && currentCount < row.entries.size) {
-                                    delay(EXPANSION_CHUNK_DELAY_MS)
-                                    currentCount = minOf(
-                                        currentCount + EXPANDED_CHILDREN_STEP,
-                                        row.entries.size
-                                    )
-                                    expandedVisibleCounts[row.key] = currentCount
-                                    expansionLoadingStates[row.key] = currentCount < row.entries.size
-                                }
-
-                                expansionLoadingStates[row.key] = false
-                            }
-
-                            RecentCallGroupCard(
-                                row = row,
-                                sectionTitle = section.title,
-                                isExpanded = isExpanded,
-                                isExported = row.entries.all { it.id in state.exportedCallLogIds },
-                                exportedCallLogIds = state.exportedCallLogIds,
-                                visibleExpandedEntries = visibleExpandedEntries,
-                                isExpansionLoading = isExpansionLoading,
-                                onToggleExpanded = {
-                                    val newExpanded = !(expandedGroups[row.key] == true)
-                                    expandedGroups[row.key] = newExpanded
-
-                                    if (newExpanded) {
-                                        expandedVisibleCounts[row.key] =
-                                            minOf(INITIAL_EXPANDED_CHILDREN, row.entries.size)
-                                        expansionLoadingStates[row.key] =
-                                            row.entries.size > INITIAL_EXPANDED_CHILDREN
-                                    } else {
-                                        expandedVisibleCounts.remove(row.key)
-                                        expansionLoadingStates.remove(row.key)
-                                    }
-                                },
-                                onGroupActionsClick = {
-                                    selectedSheetTarget = SelectedRecentSheetTarget.Group(row)
-                                },
-                                onEntryClick = { entry ->
-                                    selectedSheetTarget = SelectedRecentSheetTarget.Entry(entry)
-                                }
-                            )
-                        }
-                    }
-
-                    if (state.isLoadingMore) {
-                        item(key = "loading_more_footer") {
+                when {
+                    !state.hasReadCallLogPermission -> {
+                        item(key = "missing_permission") {
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 16.dp),
+                                    .padding(top = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                MissingRecentsPermissionState(
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    state.isLoading && state.items.isEmpty() -> {
+                        item(key = "loading") {
+                            Box(
+                                modifier = Modifier
+                                    .fillParentMaxWidth()
+                                    .padding(top = 80.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator()
+                            }
+                        }
+                    }
+
+                    state.items.isEmpty() -> {
+                        item(key = "empty_all") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                EmptyRecentsState(
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    state.visibleItems.isEmpty() -> {
+                        item(key = "empty_filtered") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 24.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                EmptyFilteredRecentsState(
+                                    title = state.emptyStateTitle,
+                                    description = state.emptyStateDescription,
+                                    modifier = Modifier.fillMaxWidth()
+                                )
+                            }
+                        }
+                    }
+
+                    else -> {
+                        sections.forEach { section ->
+                            item(key = "header_${section.title}") {
+                                Text(
+                                    text = section.title,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.padding(top = 6.dp, bottom = 2.dp, start = 2.dp)
+                                )
+                            }
+
+                            items(
+                                items = section.items,
+                                key = { it.key }
+                            ) { row ->
+                                val isExpanded = expandedGroups[row.key] == true
+                                val visibleExpandedEntries = expandedVisibleCounts[row.key] ?: 0
+                                val isExpansionLoading = expansionLoadingStates[row.key] == true
+
+                                LaunchedEffect(row.key, isExpanded, row.entries.size) {
+                                    if (!isExpanded || row.entries.size <= 1) {
+                                        expansionLoadingStates[row.key] = false
+                                        return@LaunchedEffect
+                                    }
+
+                                    val initialCount = minOf(INITIAL_EXPANDED_CHILDREN, row.entries.size)
+                                    if ((expandedVisibleCounts[row.key] ?: 0) < initialCount) {
+                                        expandedVisibleCounts[row.key] = initialCount
+                                    }
+
+                                    var currentCount = expandedVisibleCounts[row.key] ?: initialCount
+                                    expansionLoadingStates[row.key] = currentCount < row.entries.size
+
+                                    while ((expandedGroups[row.key] == true) && currentCount < row.entries.size) {
+                                        delay(EXPANSION_CHUNK_DELAY_MS)
+                                        currentCount = minOf(
+                                            currentCount + EXPANDED_CHILDREN_STEP,
+                                            row.entries.size
+                                        )
+                                        expandedVisibleCounts[row.key] = currentCount
+                                        expansionLoadingStates[row.key] = currentCount < row.entries.size
+                                    }
+
+                                    expansionLoadingStates[row.key] = false
+                                }
+
+                                RecentCallGroupCard(
+                                    row = row,
+                                    sectionTitle = section.title,
+                                    isExpanded = isExpanded,
+                                    isExported = row.entries.all { it.id in state.exportedCallLogIds },
+                                    exportedCallLogIds = state.exportedCallLogIds,
+                                    visibleExpandedEntries = visibleExpandedEntries,
+                                    isExpansionLoading = isExpansionLoading,
+                                    onToggleExpanded = {
+                                        val newExpanded = !(expandedGroups[row.key] == true)
+                                        expandedGroups[row.key] = newExpanded
+
+                                        if (newExpanded) {
+                                            expandedVisibleCounts[row.key] =
+                                                minOf(INITIAL_EXPANDED_CHILDREN, row.entries.size)
+                                            expansionLoadingStates[row.key] =
+                                                row.entries.size > INITIAL_EXPANDED_CHILDREN
+                                        } else {
+                                            expandedVisibleCounts.remove(row.key)
+                                            expansionLoadingStates.remove(row.key)
+                                        }
+                                    },
+                                    onGroupActionsClick = {
+                                        selectedSheetTarget = SelectedRecentSheetTarget.Group(row)
+                                    },
+                                    onEntryClick = { entry ->
+                                        selectedSheetTarget = SelectedRecentSheetTarget.Entry(entry)
+                                    }
+                                )
+                            }
+                        }
+
+                        if (state.isLoadingMore) {
+                            item(key = "loading_more_footer") {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 16.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    CircularProgressIndicator()
+                                }
                             }
                         }
                     }
