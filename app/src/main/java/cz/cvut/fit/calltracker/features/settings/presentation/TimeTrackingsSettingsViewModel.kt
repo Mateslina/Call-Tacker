@@ -59,8 +59,21 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     }
 
     fun refreshPermissionStatus() {
+        val accessState = appAccessManager.getState()
+        val normalizedTitleMode = normalizeTimeEntryTitleMode(
+            current = _uiState.value.timeEntryTitleMode,
+            hasReadContacts = accessState.hasReadContacts
+        )
+
+        if (normalizedTitleMode != _uiState.value.timeEntryTitleMode) {
+            settings.setTimeEntryTitleMode(normalizedTitleMode)
+        }
+
         _uiState.update {
-            it.copy(accessState = appAccessManager.getState())
+            it.copy(
+                accessState = accessState,
+                timeEntryTitleMode = normalizedTitleMode
+            )
         }
     }
 
@@ -77,14 +90,20 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             val savedProjectId = settings.getDefaultProject()
             val savedTagIds = settings.getDefaultTags().toSet()
             val savedBillable = settings.isDefaultBillable()
-            val automaticCallSyncEnabled = settings.isAutomaticCallSyncEnabled()
             val automaticCallTrackingEnabled = settings.isAutomaticCallTrackingEnabled()
             val batteryOptimizationPromptCompleted = settings.isBatteryOptimizationPromptCompleted()
             val batteryOptimizationManuallySkipped = settings.isBatteryOptimizationManuallySkipped()
             val isBatteryOptimizationIgnored =
                 batteryOptimizationManager.isIgnoringBatteryOptimizations()
             val appThemeMode = settings.getAppThemeMode()
-            val timeEntryTitleMode = settings.getTimeEntryTitleMode()
+            val accessState = appAccessManager.getState()
+            val timeEntryTitleMode = normalizeTimeEntryTitleMode(
+                current = settings.getTimeEntryTitleMode(),
+                hasReadContacts = accessState.hasReadContacts
+            )
+
+            settings.setAutomaticCallSyncEnabled(automaticCallTrackingEnabled)
+            settings.setTimeEntryTitleMode(timeEntryTitleMode)
 
             val cachedProjects = timesmithRepository.getCachedProjects()
             val cachedTags = timesmithRepository.getCachedTags()
@@ -101,14 +120,14 @@ class TimeTrackingSettingsViewModel @Inject constructor(
                     selectedProjectId = savedProjectId,
                     selectedTagIds = savedTagIds,
                     billable = savedBillable,
-                    automaticCallSyncEnabled = automaticCallSyncEnabled,
+                    automaticCallSyncEnabled = automaticCallTrackingEnabled,
                     automaticCallTrackingEnabled = automaticCallTrackingEnabled,
                     isBatteryOptimizationIgnored = isBatteryOptimizationIgnored,
                     batteryOptimizationPromptCompleted = batteryOptimizationPromptCompleted,
                     batteryOptimizationManuallySkipped = batteryOptimizationManuallySkipped,
                     appThemeMode = appThemeMode,
                     timeEntryTitleMode = timeEntryTitleMode,
-                    accessState = appAccessManager.getState(),
+                    accessState = accessState,
                     errorMessage = null
                 )
             }
@@ -196,14 +215,15 @@ class TimeTrackingSettingsViewModel @Inject constructor(
         _uiState.update { it.copy(billable = billable) }
     }
 
-    fun onAutomaticCallSyncChanged(enabled: Boolean) {
-        settings.setAutomaticCallSyncEnabled(enabled)
-        _uiState.update { it.copy(automaticCallSyncEnabled = enabled) }
-    }
-
     fun onAutomaticCallTrackingChanged(enabled: Boolean) {
         settings.setAutomaticCallTrackingEnabled(enabled)
-        _uiState.update { it.copy(automaticCallTrackingEnabled = enabled) }
+        settings.setAutomaticCallSyncEnabled(enabled)
+        _uiState.update {
+            it.copy(
+                automaticCallTrackingEnabled = enabled,
+                automaticCallSyncEnabled = enabled
+            )
+        }
         callTrackingServiceController.refreshTrackingState()
     }
 
@@ -239,8 +259,12 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     }
 
     fun onTimeEntryTitleModeChanged(mode: TimeEntryTitleMode) {
-        settings.setTimeEntryTitleMode(mode)
-        _uiState.update { it.copy(timeEntryTitleMode = mode) }
+        val normalizedMode = normalizeTimeEntryTitleMode(
+            current = mode,
+            hasReadContacts = _uiState.value.accessState.hasReadContacts
+        )
+        settings.setTimeEntryTitleMode(normalizedMode)
+        _uiState.update { it.copy(timeEntryTitleMode = normalizedMode) }
     }
 
     fun onLogoutClick() {
@@ -297,5 +321,16 @@ class TimeTrackingSettingsViewModel @Inject constructor(
 
     fun onMessageShown() {
         _uiState.update { it.copy(message = null) }
+    }
+
+    private fun normalizeTimeEntryTitleMode(
+        current: TimeEntryTitleMode,
+        hasReadContacts: Boolean
+    ): TimeEntryTitleMode {
+        return if (hasReadContacts) {
+            current
+        } else {
+            TimeEntryTitleMode.PHONE_NUMBER
+        }
     }
 }

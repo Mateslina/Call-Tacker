@@ -14,6 +14,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import cz.cvut.fit.calltracker.core.access.ui.rememberAppPermissionRequester
+import cz.cvut.fit.calltracker.core.battery.openAppBatterySettings
 import cz.cvut.fit.calltracker.core.battery.openBatteryOptimizationSettings
 import cz.cvut.fit.calltracker.core.permissions.openAppSettings
 import cz.cvut.fit.calltracker.features.settings.presentation.TimeTrackingSettingsViewModel
@@ -33,6 +35,10 @@ fun TimeTrackingSettingsRoute(
     val authState by authViewModel.uiState.collectAsStateWithLifecycle()
 
     var showLoginForm by remember { mutableStateOf(false) }
+
+    val permissionRequester = rememberAppPermissionRequester { _, _ ->
+        viewModel.refreshPermissionStatus()
+    }
 
     LaunchedEffect(state.errorMessage) {
         val message = state.errorMessage ?: return@LaunchedEffect
@@ -86,12 +92,14 @@ fun TimeTrackingSettingsRoute(
         onProjectSelected = viewModel::onProjectSelected,
         onTagToggled = viewModel::onTagToggled,
         onBillableChanged = viewModel::onBillableChanged,
-        onAutomaticCallSyncChanged = viewModel::onAutomaticCallSyncChanged,
         onAutomaticCallTrackingChanged = viewModel::onAutomaticCallTrackingChanged,
         onBatteryOptimizationPromptCompleted = viewModel::onBatteryOptimizationPromptCompleted,
         onBatteryOptimizationSkipped = viewModel::onBatteryOptimizationSkipped,
         onOpenBatteryOptimizationSettings = {
             openBatteryOptimizationSettings(context)
+        },
+        onOpenAppBatterySettings = {
+            openAppBatterySettings(context)
         },
         onAppThemeModeChanged = viewModel::onAppThemeModeChanged,
         onTimeEntryTitleModeChanged = viewModel::onTimeEntryTitleModeChanged,
@@ -102,6 +110,9 @@ fun TimeTrackingSettingsRoute(
         },
         onClearCacheClick = viewModel::onClearCacheClick,
         onOpenAppSettings = { openAppSettings(context) },
+        onGrantPermissionClick = { permission ->
+            permissionRequester.request(permission)
+        },
         onRefreshMetadataClick = viewModel::refreshMetadata,
         onLoginEmailChanged = authViewModel::onEmailChange,
         onLoginPasswordChanged = authViewModel::onPasswordChange,

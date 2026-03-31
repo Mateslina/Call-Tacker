@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.features.settings.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -18,11 +20,15 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CleaningServices
 import androidx.compose.material.icons.filled.ExitToApp
 import androidx.compose.material.icons.filled.Login
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonColors
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -32,7 +38,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
@@ -46,7 +51,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
+import cz.cvut.fit.calltracker.core.access.AppPermission
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithOfflineBanner
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithProjectSelectionSection
 import cz.cvut.fit.calltracker.core.ui.components.TimesmithTagSelectionSection
@@ -55,6 +62,8 @@ import cz.cvut.fit.calltracker.features.settings.domain.TimeEntryTitleMode
 import cz.cvut.fit.calltracker.features.settings.presentation.TimeTrackingSettingsUiState
 import cz.cvut.fit.calltracker.features.timetracking.auth.presentation.TimesmithAuthUiState
 import cz.cvut.fit.calltracker.features.timetracking.auth.ui.TimesmithAuthScreen
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_HELP_TEXT
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -69,16 +78,17 @@ fun TimeTrackingSettingsScreen(
     onProjectSelected: (String?) -> Unit,
     onTagToggled: (String) -> Unit,
     onBillableChanged: (Boolean) -> Unit,
-    onAutomaticCallSyncChanged: (Boolean) -> Unit,
     onAutomaticCallTrackingChanged: (Boolean) -> Unit,
     onBatteryOptimizationPromptCompleted: () -> Unit,
     onBatteryOptimizationSkipped: () -> Unit,
     onOpenBatteryOptimizationSettings: () -> Unit,
+    onOpenAppBatterySettings: () -> Unit,
     onAppThemeModeChanged: (AppThemeMode) -> Unit,
     onTimeEntryTitleModeChanged: (TimeEntryTitleMode) -> Unit,
     onLogoutClick: () -> Unit,
     onClearCacheClick: () -> Unit,
     onOpenAppSettings: () -> Unit,
+    onGrantPermissionClick: (AppPermission) -> Unit,
     onRefreshMetadataClick: () -> Unit,
     onLoginEmailChanged: (String) -> Unit,
     onLoginPasswordChanged: (String) -> Unit,
@@ -100,6 +110,25 @@ fun TimeTrackingSettingsScreen(
         )
         return
     }
+
+    val darkTheme = isSystemInDarkTheme()
+    val requiredSyncTag = remember(state.tags) {
+        state.tags.firstOrNull {
+            it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+        }
+    }
+
+    val primaryActionButtonColors = ButtonDefaults.buttonColors(
+        containerColor = if (darkTheme) Color.White else Color.Black,
+        contentColor = if (darkTheme) Color.Black else Color.White,
+        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+
+    val secondaryActionButtonColors = ButtonDefaults.buttonColors(
+        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+        contentColor = MaterialTheme.colorScheme.onSurface
+    )
 
     val showLogoutDialog = remember { mutableStateOf(false) }
     val showClearCacheDialog = remember { mutableStateOf(false) }
@@ -234,7 +263,7 @@ fun TimeTrackingSettingsScreen(
                 ) {
                     item {
                         SectionCard(
-                            title = "Defaults",
+                            title = "Timesmith defaults",
                             description = "Used as fallback values when there is no saved number mapping yet."
                         ) {
                             if (state.isLoggedInToTimesmith) {
@@ -242,7 +271,7 @@ fun TimeTrackingSettingsScreen(
                                     selectedProjectId = state.selectedProjectId,
                                     projects = state.projects,
                                     onProjectSelected = onProjectSelected,
-                                    title = "Default project",
+                                    title = "Timesmith default project",
                                     noProjectLabel = "No project",
                                     searchPlaceholder = "Search projects",
                                     emptyMessage = "No matching projects.",
@@ -262,9 +291,12 @@ fun TimeTrackingSettingsScreen(
                                         selectedTagIds = state.selectedTagIds,
                                         tags = state.tags,
                                         onTagToggled = onTagToggled,
-                                        title = "Default tags",
+                                        title = "Timesmith default tags",
                                         searchPlaceholder = "Search tags",
-                                        emptyMessage = "No matching tags."
+                                        emptyMessage = "No matching tags.",
+                                        requiredTagId = requiredSyncTag?.id,
+                                        requiredTagName = CALL_TRACKER_SYNC_TAG_NAME,
+                                        requiredTagHelpText = CALL_TRACKER_SYNC_TAG_HELP_TEXT
                                     )
                                 }
                             } else {
@@ -300,9 +332,9 @@ fun TimeTrackingSettingsScreen(
                                     supportingContent = {
                                         Text(
                                             if (state.automaticCallTrackingEnabled) {
-                                                "Tracks calls automatically in the background when permissions and onboarding requirements are completed."
+                                                "Tracks calls automatically in the background and also sends the offline export queue automatically when the internet connection comes back."
                                             } else {
-                                                "Automatic background call tracking is turned off."
+                                                "Automatic call tracking and automatic sending of the offline export queue are turned off."
                                             }
                                         )
                                     },
@@ -310,7 +342,8 @@ fun TimeTrackingSettingsScreen(
                                         Switch(
                                             checked = state.automaticCallTrackingEnabled,
                                             onCheckedChange = { enabled ->
-                                                if (enabled &&
+                                                if (
+                                                    enabled &&
                                                     !state.isBatteryOptimizationIgnored &&
                                                     !state.batteryOptimizationPromptCompleted &&
                                                     !state.batteryOptimizationManuallySkipped
@@ -319,21 +352,6 @@ fun TimeTrackingSettingsScreen(
                                                 }
                                                 onAutomaticCallTrackingChanged(enabled)
                                             }
-                                        )
-                                    }
-                                )
-
-                                HorizontalDivider()
-
-                                ListItem(
-                                    headlineContent = { Text("Automatic call sync") },
-                                    supportingContent = {
-                                        Text("Failed exports are queued and sent automatically when the connection is back.")
-                                    },
-                                    trailingContent = {
-                                        Switch(
-                                            checked = state.automaticCallSyncEnabled,
-                                            onCheckedChange = onAutomaticCallSyncChanged
                                         )
                                     }
                                 )
@@ -360,37 +378,95 @@ fun TimeTrackingSettingsScreen(
                         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.fillMaxWidth()) {
                                 ListItem(
-                                    headlineContent = { Text("Battery optimization") },
+                                    headlineContent = {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = if (state.isBatteryOptimizationIgnored) {
+                                                    Icons.Default.CheckCircle
+                                                } else {
+                                                    Icons.Default.BatterySaver
+                                                },
+                                                contentDescription = null,
+                                                tint = if (state.isBatteryOptimizationIgnored) {
+                                                    MaterialTheme.colorScheme.onSurface
+                                                } else {
+                                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                                }
+                                            )
+                                            Text(
+                                                if (state.isBatteryOptimizationIgnored) {
+                                                    "Battery optimization disabled"
+                                                } else {
+                                                    "Battery optimization"
+                                                }
+                                            )
+                                        }
+                                    },
                                     supportingContent = {
                                         val text = when {
                                             state.isBatteryOptimizationIgnored -> {
-                                                "Battery optimization is disabled for this app."
+                                                "Recommended setting is active. Background tracking should stay more reliable on this device."
                                             }
+
                                             state.batteryOptimizationManuallySkipped -> {
-                                                "Battery optimization may still limit background tracking on this device."
+                                                "Battery optimization may still limit background tracking. Set this app to Unrestricted or No restrictions for better reliability."
                                             }
+
                                             else -> {
                                                 "For reliable background tracking, set this app to Unrestricted or No restrictions in battery settings."
                                             }
                                         }
                                         Text(text)
-                                    },
-                                    trailingContent = {
-                                        OutlinedButton(
-                                            onClick = {
-                                                onBatteryOptimizationPromptCompleted()
-                                                onOpenBatteryOptimizationSettings()
-                                            }
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Default.BatterySaver,
-                                                contentDescription = null
-                                            )
-                                            Spacer(modifier = Modifier.size(8.dp))
-                                            Text("Open")
-                                        }
                                     }
                                 )
+
+                                HorizontalDivider()
+
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            onBatteryOptimizationPromptCompleted()
+                                            onOpenBatteryOptimizationSettings()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp),
+                                        colors = primaryActionButtonColors
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.BatterySaver,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text("Open battery settings")
+                                    }
+
+                                    Button(
+                                        onClick = {
+                                            onBatteryOptimizationPromptCompleted()
+                                            onOpenAppBatterySettings()
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 52.dp),
+                                        colors = secondaryActionButtonColors
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.OpenInNew,
+                                            contentDescription = null
+                                        )
+                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Text("Open app battery page")
+                                    }
+                                }
 
                                 HorizontalDivider()
 
@@ -411,30 +487,46 @@ fun TimeTrackingSettingsScreen(
                             title = "Time entry title",
                             description = "Choose what is shown in generated time entry names."
                         ) {
-                            EnumChoiceRow(
-                                title = "Contact name",
-                                selected = state.timeEntryTitleMode == TimeEntryTitleMode.CONTACT_NAME,
-                                onClick = {
-                                    onTimeEntryTitleModeChanged(TimeEntryTitleMode.CONTACT_NAME)
-                                }
-                            )
+                            if (state.accessState.hasReadContacts) {
+                                EnumChoiceRow(
+                                    title = "Contact name",
+                                    selected = state.timeEntryTitleMode == TimeEntryTitleMode.CONTACT_NAME,
+                                    onClick = {
+                                        onTimeEntryTitleModeChanged(TimeEntryTitleMode.CONTACT_NAME)
+                                    }
+                                )
 
-                            EnumChoiceRow(
-                                title = "Phone number",
-                                selected = state.timeEntryTitleMode == TimeEntryTitleMode.PHONE_NUMBER,
-                                onClick = {
-                                    onTimeEntryTitleModeChanged(TimeEntryTitleMode.PHONE_NUMBER)
-                                }
-                            )
+                                EnumChoiceRow(
+                                    title = "Phone number",
+                                    selected = state.timeEntryTitleMode == TimeEntryTitleMode.PHONE_NUMBER,
+                                    onClick = {
+                                        onTimeEntryTitleModeChanged(TimeEntryTitleMode.PHONE_NUMBER)
+                                    }
+                                )
 
-                            EnumChoiceRow(
-                                title = "Both",
-                                subtitle = "Example: John Smith · +420 123 456 789",
-                                selected = state.timeEntryTitleMode == TimeEntryTitleMode.BOTH,
-                                onClick = {
-                                    onTimeEntryTitleModeChanged(TimeEntryTitleMode.BOTH)
-                                }
-                            )
+                                EnumChoiceRow(
+                                    title = "Both",
+                                    subtitle = "Example: John Smith · +420 123 456 789",
+                                    selected = state.timeEntryTitleMode == TimeEntryTitleMode.BOTH,
+                                    onClick = {
+                                        onTimeEntryTitleModeChanged(TimeEntryTitleMode.BOTH)
+                                    }
+                                )
+                            } else {
+                                Text(
+                                    text = "Grant Contacts access to use contact names in generated time entry titles.",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+
+                                EnumChoiceRow(
+                                    title = "Phone number",
+                                    selected = true,
+                                    onClick = {
+                                        onTimeEntryTitleModeChanged(TimeEntryTitleMode.PHONE_NUMBER)
+                                    }
+                                )
+                            }
                         }
                     }
 
@@ -453,38 +545,42 @@ fun TimeTrackingSettingsScreen(
                     item {
                         ElevatedCard(modifier = Modifier.fillMaxWidth()) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                ListItem(
-                                    headlineContent = { Text("Read phone state") },
-                                    supportingContent = {
-                                        Text(permissionLabel(state.accessState.hasReadPhoneState))
-                                    }
+                                PermissionListRow(
+                                    title = "Read phone state",
+                                    granted = state.accessState.hasReadPhoneState,
+                                    permission = AppPermission.ReadPhoneState,
+                                    primaryActionButtonColors = primaryActionButtonColors,
+                                    onGrantPermissionClick = onGrantPermissionClick
                                 )
 
                                 HorizontalDivider()
 
-                                ListItem(
-                                    headlineContent = { Text("Read call log") },
-                                    supportingContent = {
-                                        Text(permissionLabel(state.accessState.hasReadCallLog))
-                                    }
+                                PermissionListRow(
+                                    title = "Read call log",
+                                    granted = state.accessState.hasReadCallLog,
+                                    permission = AppPermission.ReadCallLog,
+                                    primaryActionButtonColors = primaryActionButtonColors,
+                                    onGrantPermissionClick = onGrantPermissionClick
                                 )
 
                                 HorizontalDivider()
 
-                                ListItem(
-                                    headlineContent = { Text("Read contacts") },
-                                    supportingContent = {
-                                        Text(permissionLabel(state.accessState.hasReadContacts))
-                                    }
+                                PermissionListRow(
+                                    title = "Read contacts",
+                                    granted = state.accessState.hasReadContacts,
+                                    permission = AppPermission.ReadContacts,
+                                    primaryActionButtonColors = primaryActionButtonColors,
+                                    onGrantPermissionClick = onGrantPermissionClick
                                 )
 
                                 HorizontalDivider()
 
-                                ListItem(
-                                    headlineContent = { Text("Notifications") },
-                                    supportingContent = {
-                                        Text(permissionLabel(state.accessState.hasPostNotifications))
-                                    }
+                                PermissionListRow(
+                                    title = "Notifications",
+                                    granted = state.accessState.hasPostNotifications,
+                                    permission = AppPermission.PostNotifications,
+                                    primaryActionButtonColors = primaryActionButtonColors,
+                                    onGrantPermissionClick = onGrantPermissionClick
                                 )
 
                                 HorizontalDivider()
@@ -495,7 +591,10 @@ fun TimeTrackingSettingsScreen(
                                         Text("Grant or revoke permissions in the Android system settings.")
                                     },
                                     trailingContent = {
-                                        OutlinedButton(onClick = onOpenAppSettings) {
+                                        Button(
+                                            onClick = onOpenAppSettings,
+                                            colors = primaryActionButtonColors
+                                        ) {
                                             Icon(
                                                 imageVector = Icons.Default.OpenInNew,
                                                 contentDescription = null
@@ -522,6 +621,7 @@ fun TimeTrackingSettingsScreen(
                                                     state.timesmithUserEmail
                                                 ).joinToString("\n")
                                             }
+
                                             state.isLoggedInToTimesmith -> "Connected"
                                             else -> "Not signed in"
                                         }
@@ -539,8 +639,9 @@ fun TimeTrackingSettingsScreen(
                                             Text("Disconnect Timesmith on this device.")
                                         },
                                         trailingContent = {
-                                            OutlinedButton(
-                                                onClick = { showLogoutDialog.value = true }
+                                            Button(
+                                                onClick = { showLogoutDialog.value = true },
+                                                colors = primaryActionButtonColors
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.ExitToApp,
@@ -558,8 +659,9 @@ fun TimeTrackingSettingsScreen(
                                             Text("Connect Timesmith on this device.")
                                         },
                                         trailingContent = {
-                                            OutlinedButton(
-                                                onClick = { onShowLoginFormChanged(true) }
+                                            Button(
+                                                onClick = { onShowLoginFormChanged(true) },
+                                                colors = primaryActionButtonColors
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.Default.Login,
@@ -584,8 +686,9 @@ fun TimeTrackingSettingsScreen(
                                         Text("Clears cached Timesmith projects, tags, and tracked entries. Your settings stay saved.")
                                     },
                                     trailingContent = {
-                                        OutlinedButton(
-                                            onClick = { showClearCacheDialog.value = true }
+                                        Button(
+                                            onClick = { showClearCacheDialog.value = true },
+                                            colors = primaryActionButtonColors
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Default.CleaningServices,
@@ -603,6 +706,37 @@ fun TimeTrackingSettingsScreen(
             }
         }
     }
+}
+
+@Composable
+private fun PermissionListRow(
+    title: String,
+    granted: Boolean,
+    permission: AppPermission,
+    primaryActionButtonColors: ButtonColors,
+    onGrantPermissionClick: (AppPermission) -> Unit
+) {
+    ListItem(
+        headlineContent = { Text(title) },
+        supportingContent = {
+            Text(permissionLabel(granted))
+        },
+        trailingContent = {
+            if (granted) {
+                Icon(
+                    imageVector = Icons.Default.CheckCircle,
+                    contentDescription = null
+                )
+            } else {
+                Button(
+                    onClick = { onGrantPermissionClick(permission) },
+                    colors = primaryActionButtonColors
+                ) {
+                    Text("Grant")
+                }
+            }
+        }
+    )
 }
 
 @Composable
