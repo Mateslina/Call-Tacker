@@ -32,8 +32,13 @@ class PendingExportsSyncInitializer @Inject constructor(
         scope.launch {
             networkMonitor.observeIsOnline().collectLatest { isOnline ->
                 if (!isOnline) return@collectLatest
-                if (!settings.isAutomaticCallSyncEnabled()) return@collectLatest
                 if (!timesmithRepository.isLoggedIn()) return@collectLatest
+
+                val automaticProcessingEnabled =
+                    settings.isAutomaticCallTrackingEnabled() ||
+                            settings.isAutomaticCallSyncEnabled()
+
+                if (!automaticProcessingEnabled) return@collectLatest
 
                 runCatching {
                     callExportRepository.processPendingExports()

@@ -8,10 +8,12 @@ import cz.cvut.fit.calltracker.core.timesmith.local.PendingTimesmithExportStatus
 import cz.cvut.fit.calltracker.core.timesmith.local.TimesmithPendingExportJson
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
-import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_COLOR
+import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.export.model.CallExportBatchResult
+import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
@@ -25,7 +27,7 @@ class CallExportRepositoryImpl @Inject constructor(
     private val pendingExportDao: PendingTimesmithExportDao,
     private val pendingExportJson: TimesmithPendingExportJson,
     private val exportedCallsStore: ExportedCallsStore,
-    private val settings: TimeTrackingSettings
+    private val matcher: PhoneNumberProjectMatcher
 ) : CallExportRepository {
 
     override suspend fun exportCalls(
@@ -39,9 +41,7 @@ class CallExportRepositoryImpl @Inject constructor(
             return CallExportBatchResult()
         }
 
-        val normalizedTagIds = tagIds
-            .filter { it.isNotBlank() }
-            .distinct()
+        val normalizedTagIds = prepareTagIdsForExport(tagIds)
 
         val exportedCallLogIds = linkedSetOf<String>()
         val queuedCallLogIds = linkedSetOf<String>()
@@ -108,13 +108,32 @@ class CallExportRepositoryImpl @Inject constructor(
                 lastErrorMessage = null
             )
 
+            val storedTagIds = pendingExportJson.decodeTagIds(item.tagIdsJson)
+
+            val resolvedMapping = try {
+                matcher.resolveForNumber(item.number)
+            } catch (throwable: Throwable) {
+                Log.w(
+                    TAG,
+                    "Failed to resolve mapping for pending export callLogId=${item.callLogId}, using stored values",
+                    throwable
+                )
+                null
+            }
+
+            val effectiveProjectId = resolvedMapping?.projectId ?: item.projectId
+            val effectiveBillable = resolvedMapping?.billable ?: item.billable
+            val effectiveTagIds = prepareTagIdsForExport(
+                resolvedMapping?.tagIds ?: storedTagIds
+            )
+
             val request = UpdateTimesmithTimeEntryRequest(
                 description = item.description,
-                billable = item.billable,
+                billable = effectiveBillable,
                 startTime = item.startTime,
                 endTime = item.endTime,
-                projectId = item.projectId,
-                tagIds = pendingExportJson.decodeTagIds(item.tagIdsJson)
+                projectId = effectiveProjectId,
+                tagIds = effectiveTagIds
             )
 
             try {
@@ -122,6 +141,11 @@ class CallExportRepositoryImpl @Inject constructor(
                 pendingExportDao.deleteById(item.id)
                 exportedCallsStore.markExported(item.callLogId, created.id)
                 successCount++
+
+                Log.d(
+                    TAG,
+                    "Pending export processed with resolved mapping: callLogId=${item.callLogId}, projectId=$effectiveProjectId, tagIds=$effectiveTagIds, billable=$effectiveBillable"
+                )
             } catch (throwable: Exception) {
                 val nextRetryCount = item.retryCount + 1
                 val message = throwable.message?.take(MAX_ERROR_LENGTH)
@@ -146,6 +170,53 @@ class CallExportRepositoryImpl @Inject constructor(
 
     override fun observePendingCount(): Flow<Int> {
         return pendingExportDao.observePendingCount()
+    }
+
+    private suspend fun prepareTagIdsForExport(tagIds: List<String>): List<String> {
+        val cleaned = tagIds
+            .filter { it.isNotBlank() }
+            .distinct()
+            .toMutableList()
+
+        val requiredSyncTagId = try {
+            ensureRequiredSyncTagId()
+        } catch (_: Throwable) {
+            cachedRequiredSyncTagIdOrNull()
+        }
+
+        if (!requiredSyncTagId.isNullOrBlank() && requiredSyncTagId !in cleaned) {
+            cleaned.add(requiredSyncTagId)
+        }
+
+        return cleaned
+    }
+
+    private suspend fun ensureRequiredSyncTagId(): String {
+        timesmithRepository.refreshTags(force = false)
+
+        timesmithRepository.getCachedTags().firstOrNull {
+            it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+        }?.let { return it.id }
+
+        timesmithRepository.refreshTags(force = true)
+
+        timesmithRepository.getCachedTags().firstOrNull {
+            it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+        }?.let { return it.id }
+
+        val created = timesmithRepository.createTag(
+            name = CALL_TRACKER_SYNC_TAG_NAME,
+            color = CALL_TRACKER_SYNC_TAG_COLOR
+        )
+
+        timesmithRepository.refreshTags(force = true)
+        return created.id
+    }
+
+    private suspend fun cachedRequiredSyncTagIdOrNull(): String? {
+        return timesmithRepository.getCachedTags().firstOrNull {
+            it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
+        }?.id
     }
 
     private suspend fun enqueueCallExport(

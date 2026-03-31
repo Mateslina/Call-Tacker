@@ -15,7 +15,15 @@ class CallLogResolverImpl @Inject constructor(
 
     override suspend fun resolveLastCall(
         afterMillis: Long
-    ): ResolvedCallLogEntry? = withContext(Dispatchers.IO) {
+    ): ResolvedCallLogEntry? {
+        return resolveRecentCalls(afterMillis = afterMillis, limit = 1).firstOrNull()
+    }
+
+    override suspend fun resolveRecentCalls(
+        afterMillis: Long,
+        limit: Int
+    ): List<ResolvedCallLogEntry> = withContext(Dispatchers.IO) {
+        val safeLimit = limit.coerceIn(1, 50)
 
         val projection = arrayOf(
             CallLog.Calls._ID,
@@ -28,7 +36,9 @@ class CallLogResolverImpl @Inject constructor(
 
         val selection = "${CallLog.Calls.DATE} > ?"
         val selectionArgs = arrayOf(afterMillis.toString())
-        val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT 1"
+        val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT $safeLimit"
+
+        val resolved = mutableListOf<ResolvedCallLogEntry>()
 
         context.contentResolver.query(
             CallLog.Calls.CONTENT_URI,
@@ -37,24 +47,18 @@ class CallLogResolverImpl @Inject constructor(
             selectionArgs,
             sortOrder
         )?.use { cursor ->
-
-            if (!cursor.moveToFirst()) return@withContext null
-
-            val id = cursor.getLong(0).toString()
-            val number = cursor.getString(1)
-            val type = cursor.getInt(2)
-            val date = cursor.getLong(3)
-            val duration = cursor.getLong(4)
-            val name = cursor.getString(5)
-
-            ResolvedCallLogEntry(
-                id = id,
-                number = number,
-                type = type,
-                startAtMillis = date,
-                durationSeconds = duration,
-                displayName = name
-            )
+            while (cursor.moveToNext()) {
+                resolved += ResolvedCallLogEntry(
+                    id = cursor.getLong(0).toString(),
+                    number = cursor.getString(1),
+                    type = cursor.getInt(2),
+                    startAtMillis = cursor.getLong(3),
+                    durationSeconds = cursor.getLong(4),
+                    displayName = cursor.getString(5)
+                )
+            }
         }
+
+        resolved
     }
 }
