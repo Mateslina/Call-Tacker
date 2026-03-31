@@ -5,5 +5,6 @@ data class CallMonitorState(
     val telephonyState: Int? = null,
     val isCallOngoing: Boolean = false,
     val lastCallStartedAtMillis: Long? = null,
-    val lastCallEndedAtMillis: Long? = null
+    val lastCallEndedAtMillis: Long? = null,
+    val lastKnownPhoneNumber: String? = null
 )

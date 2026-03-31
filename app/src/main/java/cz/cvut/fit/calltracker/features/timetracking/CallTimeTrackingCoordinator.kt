@@ -1,11 +1,14 @@
 package cz.cvut.fit.calltracker.features.timetracking
 
 import android.provider.CallLog
+import android.telephony.TelephonyManager
 import android.util.Log
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
 import cz.cvut.fit.calltracker.core.timesmith.model.StartTimesmithTimerRequest
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
+import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.settings.domain.formatTimeEntryIdentity
 import cz.cvut.fit.calltracker.features.timetracking.calllog.CallLogResolver
 import cz.cvut.fit.calltracker.features.timetracking.calllog.ResolvedCallLogEntry
 import cz.cvut.fit.calltracker.features.timetracking.callmonitor.CallMonitor
@@ -18,8 +21,6 @@ import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectM
 import cz.cvut.fit.calltracker.features.timetracking.model.ActiveCallTimeTrackingSession
 import cz.cvut.fit.calltracker.features.timetracking.model.CallAssignmentProfile
 import cz.cvut.fit.calltracker.features.timetracking.model.PausedTimerSnapshot
-import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
-import cz.cvut.fit.calltracker.features.settings.domain.formatTimeEntryIdentity
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -42,6 +43,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
+    @Volatile
     private var isStarted = false
 
     fun start() {
@@ -56,6 +58,84 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     is CallMonitorEvent.CallStarted -> handleCallStarted(event)
                     is CallMonitorEvent.CallEnded -> handleCallEnded(event)
                 }
+            }
+        }
+    }
+
+    /**
+     * Called after the foreground service and monitor start.
+     * Handles:
+     * - service restarted during an ongoing call
+     * - stale persisted active session when current telephony state is already idle
+     * - persisted active session without a running remote timer
+     */
+    fun reconcileStateAfterMonitorStart() {
+        scope.launch {
+            val monitorState = callMonitor.state.value
+            val activeSession = store.getActiveCallSession()
+
+            Log.d(
+                TAG,
+                "Reconciling tracking state after monitor start: " +
+                        "telephonyState=${monitorState.telephonyState}, " +
+                        "isCallOngoing=${monitorState.isCallOngoing}, " +
+                        "activeSession=${activeSession?.timesmithEntryId}, " +
+                        "lastKnownPhoneNumber=${monitorState.lastKnownPhoneNumber}"
+            )
+
+            if (monitorState.isCallOngoing) {
+                if (activeSession == null) {
+                    Log.d(TAG, "Recovery: ongoing call detected without active session, recreating tracking")
+                    handleCallStarted(
+                        CallMonitorEvent.CallStarted(
+                            startedAtMillis = monitorState.lastCallStartedAtMillis
+                                ?: System.currentTimeMillis(),
+                            number = monitorState.lastKnownPhoneNumber
+                        )
+                    )
+                    return@launch
+                }
+
+                val currentTimer = runCatching {
+                    timesmithRepository.getCurrentTimer()
+                }.getOrNull()
+
+                if (currentTimer == null) {
+                    Log.w(
+                        TAG,
+                        "Recovery: active session exists but remote timer is missing during ongoing call, recreating"
+                    )
+                    store.clearActiveCallSession()
+
+                    handleCallStarted(
+                        CallMonitorEvent.CallStarted(
+                            startedAtMillis = activeSession.startedAtMillis,
+                            number = activeSession.number ?: monitorState.lastKnownPhoneNumber
+                        )
+                    )
+                } else {
+                    Log.d(TAG, "Recovery: active session and remote timer are consistent")
+                }
+
+                return@launch
+            }
+
+            if (
+                !monitorState.isCallOngoing &&
+                activeSession != null &&
+                monitorState.telephonyState == TelephonyManager.CALL_STATE_IDLE
+            ) {
+                Log.d(
+                    TAG,
+                    "Recovery: stale active session found while telephony is idle, finalizing previous call"
+                )
+
+                handleCallEnded(
+                    CallMonitorEvent.CallEnded(
+                        endedAtMillis = monitorState.lastCallEndedAtMillis
+                            ?: System.currentTimeMillis()
+                    )
+                )
             }
         }
     }
@@ -247,16 +327,14 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
         )
 
-        val finalEntryId = refreshedStopped?.id ?: stopped?.id
-        if (finalEntryId != null) {
-            store.saveCallEntryContext(
-                entryId = finalEntryId,
-                context = CallEntryContext(
-                    number = finalNumber,
-                    contactLookupKey = finalContactLookupKey
-                )
+        val finalEntryId = refreshedStopped?.id ?: stopped?.id ?: activeCallSession.timesmithEntryId
+        store.saveCallEntryContext(
+            entryId = finalEntryId,
+            context = CallEntryContext(
+                number = finalNumber,
+                contactLookupKey = finalContactLookupKey
             )
-        }
+        )
 
         val finalProjectId = mergeProjectId(
             remotePrimary = refreshedStopped?.projectId,
@@ -270,7 +348,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
             localFallback = activeCallSession.tagIds
         )
 
-        val finalBillable = refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
+        val finalBillable =
+            refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
         val finalStartTime = refreshedStopped?.startTime ?: stopped?.startTime
         val finalEndTime = refreshedStopped?.endTime ?: stopped?.endTime ?: finalStartTime
 
@@ -279,17 +358,17 @@ class CallTimeTrackingCoordinator @Inject constructor(
             "Final merged assignment: projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
         )
 
-        if (stopped != null && finalStartTime != null && finalEndTime != null) {
+        if (refreshedStopped != null && finalStartTime != null && finalEndTime != null) {
             val description = buildFinalDescription(callLog, activeCallSession.number)
 
             Log.d(
                 TAG,
-                "Updating stopped call entry: id=${stopped.id}, description=$description, projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
+                "Updating stopped call entry: id=${refreshedStopped.id}, description=$description, projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
             )
 
             try {
                 timesmithRepository.updateTimeEntry(
-                    id = stopped.id,
+                    id = refreshedStopped.id,
                     request = UpdateTimesmithTimeEntryRequest(
                         description = description,
                         billable = finalBillable,
@@ -315,22 +394,20 @@ class CallTimeTrackingCoordinator @Inject constructor(
         } else {
             Log.d(
                 TAG,
-                "Skipping final update. stopped=${stopped != null}, finalStartTime=$finalStartTime, finalEndTime=$finalEndTime"
+                "Skipping final update. refreshedStopped=${refreshedStopped != null}, finalStartTime=$finalStartTime, finalEndTime=$finalEndTime"
             )
 
-            if (stopped != null) {
-                try {
-                    matcher.saveMappingForContext(
-                        normalizedNumber = finalNormalizedNumber,
-                        contactLookupKey = finalContactLookupKey,
-                        projectId = finalProjectId,
-                        tagIds = finalTagIds,
-                        billable = finalBillable
-                    )
-                    Log.d(TAG, "Mapping saved from merged state even without final description update")
-                } catch (t: Throwable) {
-                    Log.e(TAG, "Failed to save mapping without final description update", t)
-                }
+            try {
+                matcher.saveMappingForContext(
+                    normalizedNumber = finalNormalizedNumber,
+                    contactLookupKey = finalContactLookupKey,
+                    projectId = finalProjectId,
+                    tagIds = finalTagIds,
+                    billable = finalBillable
+                )
+                Log.d(TAG, "Mapping saved from merged state without final entry update")
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to save mapping without final description update", t)
             }
         }
 
@@ -471,7 +548,10 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
     }
 
-    private fun buildFinalDescription(call: ResolvedCallLogEntry?, fallbackNumber: String?): String {
+    private fun buildFinalDescription(
+        call: ResolvedCallLogEntry?,
+        fallbackNumber: String?
+    ): String {
         val identity = formatTimeEntryIdentity(
             mode = settings.getTimeEntryTitleMode(),
             displayName = call?.displayName,

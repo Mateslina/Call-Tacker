@@ -1,5 +1,6 @@
 package cz.cvut.fit.calltracker.core.background
 
+import android.app.AlarmManager
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -9,6 +10,7 @@ import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import cz.cvut.fit.calltracker.MainActivity
@@ -31,12 +33,19 @@ class CallTrackingForegroundService : Service() {
         super.onCreate()
         createNotificationChannel()
         startAsForeground()
-        coordinator.start()
+
         callMonitor.start()
+        coordinator.start()
+        coordinator.reconcileStateAfterMonitorStart()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return START_STICKY
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        scheduleSelfRestart()
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -95,8 +104,37 @@ class CallTrackingForegroundService : Service() {
         manager.createNotificationChannel(channel)
     }
 
+    private fun scheduleSelfRestart(delayMillis: Long = 1_500L) {
+        val alarmManager = getSystemService(AlarmManager::class.java) ?: return
+
+        val restartIntent = Intent(this, CallTrackingForegroundService::class.java)
+        val restartPendingIntent = PendingIntent.getService(
+            this,
+            RESTART_REQUEST_CODE,
+            restartIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val triggerAtMillis = SystemClock.elapsedRealtime() + delayMillis
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+            alarmManager.setAndAllowWhileIdle(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerAtMillis,
+                restartPendingIntent
+            )
+        } else {
+            alarmManager.set(
+                AlarmManager.ELAPSED_REALTIME_WAKEUP,
+                triggerAtMillis,
+                restartPendingIntent
+            )
+        }
+    }
+
     companion object {
         private const val CHANNEL_ID = "call_tracking_service"
         private const val NOTIFICATION_ID = 1001
+        private const val RESTART_REQUEST_CODE = 1002
     }
 }

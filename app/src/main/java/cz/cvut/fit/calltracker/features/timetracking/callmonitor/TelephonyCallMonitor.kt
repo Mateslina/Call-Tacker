@@ -3,9 +3,12 @@ package cz.cvut.fit.calltracker.features.timetracking.callmonitor
 import android.Manifest
 import android.content.Context
 import android.content.pm.PackageManager
+import android.os.Build
 import android.telephony.PhoneStateListener
+import android.telephony.TelephonyCallback
 import android.telephony.TelephonyManager
 import android.util.Log
+import androidx.annotation.RequiresApi
 import androidx.core.content.ContextCompat
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -37,22 +40,44 @@ class TelephonyCallMonitor @Inject constructor(
     override val events: SharedFlow<CallMonitorEvent> = _events.asSharedFlow()
 
     private var isStarted = false
+    private var isUsingModernCallback = false
     private var lastKnownTelephonyState: Int? = null
     private var lastKnownPhoneNumber: String? = null
 
+    /**
+     * Legacy listener:
+     * - on pre-Android 12 handles both state and number
+     * - on Android 12+ is kept only as a best-effort source of phone-number hints
+     */
     @Suppress("DEPRECATION")
     private val legacyListener = object : PhoneStateListener() {
+        @Deprecated("Deprecated in Java")
         override fun onCallStateChanged(state: Int, phoneNumber: String?) {
-            val normalizedIncoming = phoneNumber?.takeIf { it.isNotBlank() }
-            if (!normalizedIncoming.isNullOrBlank()) {
-                lastKnownPhoneNumber = normalizedIncoming
-                Log.d(TAG, "PhoneStateListener captured number=$normalizedIncoming")
-            }
+            capturePhoneNumber(
+                phoneNumber = phoneNumber,
+                source = "PhoneStateListener"
+            )
 
-            handleTelephonyStateChanged(state)
+            if (!isUsingModernCallback) {
+                handleTelephonyStateChanged(
+                    newState = state,
+                    source = "PhoneStateListener"
+                )
+            }
         }
     }
 
+    @RequiresApi(Build.VERSION_CODES.S)
+    private val modernCallback = object : TelephonyCallback(), TelephonyCallback.CallStateListener {
+        override fun onCallStateChanged(state: Int) {
+            handleTelephonyStateChanged(
+                newState = state,
+                source = "TelephonyCallback"
+            )
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.S)
     override fun start() {
         if (isStarted) {
             Log.d(TAG, "start ignored: already started")
@@ -64,12 +89,14 @@ class TelephonyCallMonitor @Inject constructor(
             return
         }
 
-        if (telephonyManager == null) {
+        val manager = telephonyManager
+        if (manager == null) {
             Log.w(TAG, "start ignored: telephonyManager is null")
             return
         }
 
         isStarted = true
+        isUsingModernCallback = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
 
         _state.value = _state.value.copy(
             isMonitoring = true
@@ -77,27 +104,18 @@ class TelephonyCallMonitor @Inject constructor(
 
         Log.d(
             TAG,
-            "Starting telephony call monitor, hasReadCallLog=${hasReadCallLogPermission()}"
+            "Starting telephony call monitor, api=${Build.VERSION.SDK_INT}, " +
+                    "usingModernCallback=$isUsingModernCallback, hasReadCallLog=${hasReadCallLogPermission()}"
         )
 
-        @Suppress("DEPRECATION")
-        telephonyManager.listen(
-            legacyListener,
-            PhoneStateListener.LISTEN_CALL_STATE
-        )
-
-        val initialState = telephonyManager.callState
-        lastKnownTelephonyState = initialState
-        if (initialState == TelephonyManager.CALL_STATE_IDLE) {
-            lastKnownPhoneNumber = null
+        if (isUsingModernCallback) {
+            registerModernCallback(manager)
+            registerLegacyNumberHints(manager)
+        } else {
+            registerLegacyStateListener(manager)
         }
 
-        _state.value = _state.value.copy(
-            telephonyState = initialState,
-            isCallOngoing = initialState == TelephonyManager.CALL_STATE_OFFHOOK
-        )
-
-        Log.d(TAG, "Telephony call monitor started, initialState=$initialState")
+        syncInitialState(manager)
     }
 
     override fun stop() {
@@ -109,37 +127,114 @@ class TelephonyCallMonitor @Inject constructor(
         val manager = telephonyManager
         if (manager == null) {
             Log.w(TAG, "stop ignored: telephonyManager is null")
-            isStarted = false
-            lastKnownTelephonyState = null
-            lastKnownPhoneNumber = null
-            _state.value = _state.value.copy(
-                isMonitoring = false,
-                telephonyState = null,
-                isCallOngoing = false
-            )
+            resetStoppedState()
             return
         }
 
+        if (isUsingModernCallback && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            runCatching {
+                manager.unregisterTelephonyCallback(modernCallback)
+            }.onFailure { throwable ->
+                Log.w(TAG, "Failed to unregister TelephonyCallback", throwable)
+            }
+
+            unregisterLegacyListener(manager)
+        } else {
+            unregisterLegacyListener(manager)
+        }
+
+        resetStoppedState()
+
+        Log.d(TAG, "Telephony call monitor stopped")
+    }
+
+    private fun registerLegacyStateListener(manager: TelephonyManager) {
+        @Suppress("DEPRECATION")
+        manager.listen(
+            legacyListener,
+            PhoneStateListener.LISTEN_CALL_STATE
+        )
+    }
+
+    private fun registerLegacyNumberHints(manager: TelephonyManager) {
+        @Suppress("DEPRECATION")
+        manager.listen(
+            legacyListener,
+            PhoneStateListener.LISTEN_CALL_STATE
+        )
+    }
+
+    private fun unregisterLegacyListener(manager: TelephonyManager) {
         @Suppress("DEPRECATION")
         manager.listen(
             legacyListener,
             PhoneStateListener.LISTEN_NONE
         )
+    }
 
+    @RequiresApi(Build.VERSION_CODES.S)
+    private fun registerModernCallback(manager: TelephonyManager) {
+        manager.registerTelephonyCallback(
+            context.mainExecutor,
+            modernCallback
+        )
+    }
+
+    private fun syncInitialState(manager: TelephonyManager) {
+        val initialState = manager.callState
+        lastKnownTelephonyState = initialState
+
+        if (initialState == TelephonyManager.CALL_STATE_IDLE) {
+            lastKnownPhoneNumber = null
+        }
+
+        _state.value = _state.value.copy(
+            telephonyState = initialState,
+            isCallOngoing = initialState == TelephonyManager.CALL_STATE_OFFHOOK,
+            lastKnownPhoneNumber = lastKnownPhoneNumber
+        )
+
+        Log.d(
+            TAG,
+            "Telephony call monitor started, initialState=$initialState, " +
+                    "lastKnownPhoneNumber=$lastKnownPhoneNumber"
+        )
+    }
+
+    private fun resetStoppedState() {
         isStarted = false
+        isUsingModernCallback = false
         lastKnownTelephonyState = null
         lastKnownPhoneNumber = null
 
         _state.value = _state.value.copy(
             isMonitoring = false,
             telephonyState = null,
-            isCallOngoing = false
+            isCallOngoing = false,
+            lastKnownPhoneNumber = null
         )
-
-        Log.d(TAG, "Telephony call monitor stopped")
     }
 
-    private fun handleTelephonyStateChanged(newState: Int) {
+    private fun capturePhoneNumber(
+        phoneNumber: String?,
+        source: String
+    ) {
+        val normalized = phoneNumber?.takeIf { it.isNotBlank() } ?: return
+
+        if (normalized == lastKnownPhoneNumber) return
+
+        lastKnownPhoneNumber = normalized
+        _state.value = _state.value.copy(
+            lastKnownPhoneNumber = normalized
+        )
+
+        Log.d(TAG, "$source captured number=$normalized")
+    }
+
+    private fun handleTelephonyStateChanged(
+        newState: Int,
+        source: String
+    ) {
         val previousState = lastKnownTelephonyState
         lastKnownTelephonyState = newState
 
@@ -147,12 +242,14 @@ class TelephonyCallMonitor @Inject constructor(
 
         _state.value = _state.value.copy(
             telephonyState = newState,
-            isCallOngoing = newState == TelephonyManager.CALL_STATE_OFFHOOK
+            isCallOngoing = newState == TelephonyManager.CALL_STATE_OFFHOOK,
+            lastKnownPhoneNumber = lastKnownPhoneNumber
         )
 
         Log.d(
             TAG,
-            "Telephony state changed: previousState=$previousState, newState=$newState, lastKnownPhoneNumber=$lastKnownPhoneNumber"
+            "$source state changed: previousState=$previousState, newState=$newState, " +
+                    "lastKnownPhoneNumber=$lastKnownPhoneNumber"
         )
 
         val started =
@@ -166,7 +263,8 @@ class TelephonyCallMonitor @Inject constructor(
         if (started) {
             _state.value = _state.value.copy(
                 lastCallStartedAtMillis = now,
-                isCallOngoing = true
+                isCallOngoing = true,
+                lastKnownPhoneNumber = lastKnownPhoneNumber
             )
 
             Log.d(TAG, "Emitting CallStarted event at $now with number=$lastKnownPhoneNumber")
@@ -182,7 +280,8 @@ class TelephonyCallMonitor @Inject constructor(
         if (ended) {
             _state.value = _state.value.copy(
                 lastCallEndedAtMillis = now,
-                isCallOngoing = false
+                isCallOngoing = false,
+                lastKnownPhoneNumber = lastKnownPhoneNumber
             )
 
             Log.d(TAG, "Emitting CallEnded event at $now")
@@ -194,6 +293,9 @@ class TelephonyCallMonitor @Inject constructor(
             )
 
             lastKnownPhoneNumber = null
+            _state.value = _state.value.copy(
+                lastKnownPhoneNumber = null
+            )
         }
     }
 
