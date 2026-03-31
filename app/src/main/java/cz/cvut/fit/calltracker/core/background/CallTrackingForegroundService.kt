@@ -44,7 +44,7 @@ class CallTrackingForegroundService : Service() {
     }
 
     override fun onTaskRemoved(rootIntent: Intent?) {
-        scheduleSelfRestart()
+        scheduleEligibilityCheckedRestart()
         super.onTaskRemoved(rootIntent)
     }
 
@@ -104,11 +104,11 @@ class CallTrackingForegroundService : Service() {
         manager.createNotificationChannel(channel)
     }
 
-    private fun scheduleSelfRestart(delayMillis: Long = 1_500L) {
+    private fun scheduleEligibilityCheckedRestart(delayMillis: Long = 1_500L) {
         val alarmManager = getSystemService(AlarmManager::class.java) ?: return
 
-        val restartIntent = Intent(this, CallTrackingForegroundService::class.java)
-        val restartPendingIntent = PendingIntent.getService(
+        val restartIntent = Intent(this, CallTrackingRestartReceiver::class.java)
+        val restartPendingIntent = PendingIntent.getBroadcast(
             this,
             RESTART_REQUEST_CODE,
             restartIntent,

@@ -107,13 +107,9 @@ fun TimesmithCallExportScreen(
     onLoginErrorDismiss: () -> Unit,
     onRefreshMetadataClick: () -> Unit
 ) {
-    val darkTheme = isSystemInDarkTheme()
-    val actionButtonContentColor = if (darkTheme) Color.Black else Color.White
-    val actionButtonContainerColor = if (darkTheme) Color.White else Color.Black
-
     val actionButtonColors = ButtonDefaults.buttonColors(
-        containerColor = actionButtonContainerColor,
-        contentColor = actionButtonContentColor,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
@@ -258,7 +254,7 @@ fun TimesmithCallExportScreen(
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(18.dp),
                                     strokeWidth = 2.dp,
-                                    color = actionButtonContentColor
+                                    color = MaterialTheme.colorScheme.onPrimary
                                 )
                             } else {
                                 Text(

@@ -60,11 +60,10 @@ fun OnboardingScreen(
 ) {
     val requiredItems = buildRequiredItems(state)
     val optionalItems = buildOptionalItems(state)
-    val darkTheme = isSystemInDarkTheme()
 
     val primaryButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (darkTheme) Color.White else Color.Black,
-        contentColor = if (darkTheme) Color.Black else Color.White,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )

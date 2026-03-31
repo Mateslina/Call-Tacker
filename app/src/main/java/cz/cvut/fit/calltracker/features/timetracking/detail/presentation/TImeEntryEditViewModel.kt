@@ -10,7 +10,6 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import cz.cvut.fit.calltracker.features.timetracking.CallTimeEntryMappingUpdater
 import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
-import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.io.IOException
 import javax.inject.Inject
@@ -30,8 +29,7 @@ class TimeEntryEditViewModel @Inject constructor(
     savedStateHandle: SavedStateHandle,
     private val timesmithRepository: TimesmithRepository,
     private val callTimeEntryMappingUpdater: CallTimeEntryMappingUpdater,
-    private val networkMonitor: NetworkMonitor,
-    private val exportedCallsStore: ExportedCallsStore
+    private val networkMonitor: NetworkMonitor
 ) : ViewModel() {
 
     private val entryId: String =
@@ -608,7 +606,6 @@ class TimeEntryEditViewModel @Inject constructor(
 
             runCatching {
                 timesmithRepository.deleteTimeEntry(state.entryId)
-                exportedCallsStore.unmarkExportedByTimeEntryIds(listOf(state.entryId))
             }.onSuccess {
                 _uiState.update {
                     it.copy(
@@ -645,7 +642,6 @@ class TimeEntryEditViewModel @Inject constructor(
                 entryIds.forEach { entryId ->
                     timesmithRepository.deleteTimeEntry(entryId)
                 }
-                exportedCallsStore.unmarkExportedByTimeEntryIds(entryIds)
             }.onSuccess {
                 _uiState.update {
                     it.copy(

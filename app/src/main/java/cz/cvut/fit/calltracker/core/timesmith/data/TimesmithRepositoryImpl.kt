@@ -20,12 +20,16 @@ import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntriesResponse
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.cvut.fit.calltracker.core.timesmith.model.TimesmithUser
 import cz.cvut.fit.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
+import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
 @Singleton
@@ -34,9 +38,11 @@ class TimesmithRepositoryImpl @Inject constructor(
     private val tokenStore: TimesmithAccessTokenStore,
     private val metadataDao: TimesmithMetadataDao,
     private val timeEntryDao: TimesmithTimeEntryDao,
-    private val cachePolicy: TimesmithCachePolicy
+    private val cachePolicy: TimesmithCachePolicy,
+    private val exportedCallsStore: ExportedCallsStore
 ) : TimesmithRepository {
 
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var currentOffset = 0
     private val pageSize = 20
     private var isLoadingMore = false
@@ -73,7 +79,7 @@ class TimesmithRepositoryImpl @Inject constructor(
     override fun logout() {
         tokenStore.clear()
 
-        runBlocking {
+        scope.launch {
             clearAllLocalCache()
         }
     }
@@ -382,6 +388,7 @@ class TimesmithRepositoryImpl @Inject constructor(
 
         timeEntryDao.deleteTagRefsForEntries(listOf(id))
         timeEntryDao.deleteEntriesByIds(listOf(id))
+        exportedCallsStore.unmarkExportedByTimeEntryIds(listOf(id))
         currentOffset = timeEntryDao.getEntryCount()
         updateCacheTimestamp(TimesmithCachePolicy.CACHE_KEY_ENTRIES)
     }

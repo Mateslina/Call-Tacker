@@ -1,10 +1,9 @@
 package cz.cvut.fit.calltracker.features.timetracking.export
 
-import android.util.Log
 import cz.cvut.fit.calltracker.core.network.NetworkMonitor
 import cz.cvut.fit.calltracker.core.timesmith.domain.TimesmithRepository
-import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.settings.domain.TimeTrackingSettings
+import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlinx.coroutines.CoroutineScope
@@ -22,6 +21,7 @@ class PendingExportsSyncInitializer @Inject constructor(
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     @Volatile
     private var started = false
 
@@ -37,18 +37,8 @@ class PendingExportsSyncInitializer @Inject constructor(
 
                 runCatching {
                     callExportRepository.processPendingExports()
-                }.onSuccess { syncedCount ->
-                    if (syncedCount > 0) {
-                        Log.d(TAG, "Processed $syncedCount pending exports after reconnect")
-                    }
-                }.onFailure { throwable ->
-                    Log.e(TAG, "Failed to process pending exports", throwable)
                 }
             }
         }
-    }
-
-    private companion object {
-        private const val TAG = "PendingExportsSync"
     }
 }

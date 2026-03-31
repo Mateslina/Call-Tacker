@@ -111,7 +111,6 @@ fun TimeTrackingSettingsScreen(
         return
     }
 
-    val darkTheme = isSystemInDarkTheme()
     val requiredSyncTag = remember(state.tags) {
         state.tags.firstOrNull {
             it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
@@ -119,8 +118,8 @@ fun TimeTrackingSettingsScreen(
     }
 
     val primaryActionButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (darkTheme) Color.White else Color.Black,
-        contentColor = if (darkTheme) Color.Black else Color.White,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )

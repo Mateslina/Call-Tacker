@@ -953,7 +953,7 @@ private fun CallTypeIcon(
 
 @Composable
 private fun callTypeTint(kind: RecentCallKind): Color {
-    val base = if (isSystemInDarkTheme()) Color.White else Color.Black
+    val base = MaterialTheme.colorScheme.onSurface
     return when (kind) {
         RecentCallKind.POSITIVE,
         RecentCallKind.NEGATIVE -> base

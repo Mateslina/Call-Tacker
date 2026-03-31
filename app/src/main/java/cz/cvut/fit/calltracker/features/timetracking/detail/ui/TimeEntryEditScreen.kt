@@ -142,11 +142,9 @@ fun TimeEntryEditScreen(
     onDeleteClick: () -> Unit,
     onRefreshMetadataClick: () -> Unit
 ) {
-    val darkTheme = isSystemInDarkTheme()
-
     val actionButtonColors = ButtonDefaults.buttonColors(
-        containerColor = if (darkTheme) Color.White else Color.Black,
-        contentColor = if (darkTheme) Color.Black else Color.White,
+        containerColor = MaterialTheme.colorScheme.primary,
+        contentColor = MaterialTheme.colorScheme.onPrimary,
         disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
         disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant
     )
