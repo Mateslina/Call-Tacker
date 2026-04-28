@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "cz.cvut.fit.calltracker"
+    namespace = "cz.jagu.fit.calltracker"
     compileSdk {
         version = release(36)
     }
