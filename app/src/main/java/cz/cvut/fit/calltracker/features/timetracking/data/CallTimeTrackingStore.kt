@@ -62,6 +62,10 @@ class CallTimeTrackingStore @Inject constructor(
             .putBoolean(KEY_ACTIVE_CALL_BILLABLE, session.billable)
             .putString(KEY_ACTIVE_CALL_NUMBER, session.number)
             .putString(KEY_ACTIVE_CALL_LOOKUP_KEY, session.contactLookupKey)
+            .putBoolean(
+                KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER,
+                session.shouldRestorePausedTimer
+            )
             .apply()
     }
 
@@ -80,6 +84,10 @@ class CallTimeTrackingStore @Inject constructor(
         val billable = prefs.getBoolean(KEY_ACTIVE_CALL_BILLABLE, true)
         val number = prefs.getString(KEY_ACTIVE_CALL_NUMBER, null)
         val contactLookupKey = prefs.getString(KEY_ACTIVE_CALL_LOOKUP_KEY, null)
+        val shouldRestorePausedTimer = prefs.getBoolean(
+            KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER,
+            false
+        )
 
         return ActiveCallTimeTrackingSession(
             timesmithEntryId = id,
@@ -88,7 +96,8 @@ class CallTimeTrackingStore @Inject constructor(
             tagIds = tagIds,
             billable = billable,
             number = number,
-            contactLookupKey = contactLookupKey
+            contactLookupKey = contactLookupKey,
+            shouldRestorePausedTimer = shouldRestorePausedTimer
         )
     }
 
@@ -117,6 +126,7 @@ class CallTimeTrackingStore @Inject constructor(
             .remove(KEY_ACTIVE_CALL_BILLABLE)
             .remove(KEY_ACTIVE_CALL_NUMBER)
             .remove(KEY_ACTIVE_CALL_LOOKUP_KEY)
+            .remove(KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER)
             .apply()
     }
 
@@ -203,6 +213,8 @@ class CallTimeTrackingStore @Inject constructor(
         private const val KEY_ACTIVE_CALL_BILLABLE = "active_call_billable"
         private const val KEY_ACTIVE_CALL_NUMBER = "active_call_number"
         private const val KEY_ACTIVE_CALL_LOOKUP_KEY = "active_call_lookup_key"
+        private const val KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER =
+            "active_call_should_restore_paused_timer"
 
         private const val KEY_LAST_CALL_NUMBER = "last_call_number"
         private const val KEY_LAST_CALL_LOOKUP_KEY = "last_call_lookup_key"

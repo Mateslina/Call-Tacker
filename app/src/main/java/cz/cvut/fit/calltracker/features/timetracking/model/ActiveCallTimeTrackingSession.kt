@@ -7,5 +7,6 @@ data class ActiveCallTimeTrackingSession(
     val tagIds: List<String>,
     val billable: Boolean,
     val number: String?,
-    val contactLookupKey: String?
+    val contactLookupKey: String?,
+    val shouldRestorePausedTimer: Boolean = false
 )

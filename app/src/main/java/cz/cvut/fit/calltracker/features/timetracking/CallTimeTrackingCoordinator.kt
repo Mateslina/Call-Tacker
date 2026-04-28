@@ -32,7 +32,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.launch
 import retrofit2.HttpException
 
@@ -62,7 +62,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
         Log.d(TAG, "CallTimeTrackingCoordinator started")
 
         scope.launch {
-            callMonitor.events.collectLatest { event ->
+            callMonitor.events.collect { event ->
                 when (event) {
                     is CallMonitorEvent.CallStarted -> handleCallStarted(event)
                     is CallMonitorEvent.CallEnded -> handleCallEnded(event)
@@ -196,6 +196,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
             return
         }
 
+        var shouldRestorePausedTimer = false
+
         if (currentTimer != null) {
             Log.d(
                 TAG,
@@ -213,10 +215,12 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
             try {
                 timesmithRepository.stopCurrentTimer()
+                shouldRestorePausedTimer = true
                 Log.d(TAG, "Existing remote timer stopped before call timer start")
             } catch (t: Throwable) {
                 if (isRetryableOfflineFailure(t)) {
                     Log.w(TAG, "Failed to stop existing remote timer before call timer start, using local-only tracking", t)
+                    store.clearPausedTimer()
                     saveLocalOnlyActiveSession(
                         event = event,
                         assignment = assignment,
@@ -242,6 +246,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
             if (stillRunning != null) {
                 Log.w(TAG, "Remote timer still running after stop attempt, aborting call timer start")
+                store.clearPausedTimer()
                 return
             }
 
@@ -267,6 +272,9 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         if (callTimer == null) {
             Log.w(TAG, "Call timer could not be started, falling back to local-only tracking")
+            if (!shouldRestorePausedTimer) {
+                store.clearPausedTimer()
+            }
             saveLocalOnlyActiveSession(
                 event = event,
                 assignment = assignment,
@@ -295,13 +303,14 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 tagIds = savedTagIds,
                 billable = savedBillable,
                 number = startNumber,
-                contactLookupKey = resolvedMapping?.contactLookupKey
+                contactLookupKey = resolvedMapping?.contactLookupKey,
+                shouldRestorePausedTimer = shouldRestorePausedTimer
             )
         )
 
         Log.d(
             TAG,
-            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable"
+            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable, shouldRestorePausedTimer=$shouldRestorePausedTimer"
         )
     }
 
@@ -317,15 +326,11 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         val activeCallSession = store.getActiveCallSession()
         if (activeCallSession == null) {
-            Log.d(TAG, "Skipping call tracking end: no active call session")
-
-            val pausedTimer = store.getPausedTimer()
-            if (pausedTimer != null) {
-                Log.d(TAG, "No active call session, but paused timer exists. Trying restore.")
-                restorePausedTimer(pausedTimer)
-                store.clearPausedTimer()
-            }
-
+            Log.d(
+                TAG,
+                "Skipping call tracking end: no active call session. Clearing stale paused timer without restore."
+            )
+            store.clearPausedTimer()
             return
         }
 
@@ -495,15 +500,21 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
         }
 
-        val pausedTimer = store.getPausedTimer()
+        val pausedTimer = if (activeCallSession.shouldRestorePausedTimer) {
+            store.getPausedTimer()
+        } else {
+            Log.d(TAG, "Active call session was not marked for paused timer restore")
+            null
+        }
+
+        store.clearActiveCallSession()
+        store.clearPausedTimer()
+
         if (pausedTimer != null) {
             restorePausedTimer(pausedTimer)
         } else {
             Log.d(TAG, "No paused timer to restore after call end")
         }
-
-        store.clearActiveCallSession()
-        store.clearPausedTimer()
 
         Log.d(TAG, "Call tracking session cleared")
     }
@@ -743,7 +754,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 tagIds = assignment.safeTagIds,
                 billable = assignment.billable,
                 number = event.number,
-                contactLookupKey = contactLookupKey
+                contactLookupKey = contactLookupKey,
+                shouldRestorePausedTimer = false
             )
         )
 
