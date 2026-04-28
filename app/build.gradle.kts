@@ -7,7 +7,7 @@ plugins {
 }
 
 android {
-    namespace = "cz.jagu.fit.calltracker"
+    namespace = "cz.jagu.calltracker"
     compileSdk {
         version = release(36)
     }
@@ -17,7 +17,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "cz.cvut.fit.calltracker"
+        applicationId = "cz.jagu.calltracker"
         minSdk = 29
         targetSdk = 36
         versionCode = 1

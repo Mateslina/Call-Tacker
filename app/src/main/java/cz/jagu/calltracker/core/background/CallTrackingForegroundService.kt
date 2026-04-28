@@ -16,7 +16,7 @@ import androidx.core.app.ServiceCompat
 import cz.jagu.calltracker.MainActivity
 import cz.jagu.calltracker.features.timetracking.CallTimeTrackingCoordinator
 import cz.jagu.calltracker.features.timetracking.callmonitor.CallMonitor
-import cz.jagu.fit.calltracker.R
+import cz.jagu.calltracker.R
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 

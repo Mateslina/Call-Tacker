@@ -53,7 +53,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import cz.jagu.calltracker.features.timetracking.auth.presentation.TimesmithAuthUiState
-import cz.jagu.fit.calltracker.R
+import cz.jagu.calltracker.R
 import kotlinx.coroutines.launch
 
 @Composable

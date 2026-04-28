@@ -137,8 +137,8 @@ class CallAssignmentSyncer @Inject constructor(
                 call = candidate.call,
                 entry = candidate.entry
             )
-            usedCallIds plusAssign candidate.call.id
-            usedEntryIds plusAssign candidate.entry.id
+            usedCallIds += candidate.call.id
+            usedEntryIds += candidate.entry.id
         }
 
         return matchedPairs

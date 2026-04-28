@@ -84,7 +84,7 @@ import cz.jagu.calltracker.core.ui.components.TimesmithOfflineBanner
 import cz.jagu.calltracker.core.ui.theme.JetBrainsMono
 import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.jagu.calltracker.features.timetracking.list.presentation.TimeEntriesUiState
-import cz.jagu.fit.calltracker.R
+import cz.jagu.calltracker.R
 import java.text.Normalizer
 import java.time.Instant
 import java.time.LocalDate

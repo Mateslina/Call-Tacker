@@ -1,4 +1,4 @@
-package cz.jagu.fit.calltracker
+package cz.jagu.calltracker
 
 import org.junit.Test
 

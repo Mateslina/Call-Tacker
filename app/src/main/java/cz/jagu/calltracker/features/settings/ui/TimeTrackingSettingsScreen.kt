@@ -1,5 +1,8 @@
 package cz.jagu.calltracker.features.settings.ui
 
+import android.content.Intent
+import android.net.Uri
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +53,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import cz.jagu.calltracker.core.access.AppPermission
 import cz.jagu.calltracker.core.ui.components.TimesmithOfflineBanner
@@ -114,6 +118,7 @@ fun TimeTrackingSettingsScreen(
             it.name.equals(CALL_TRACKER_SYNC_TAG_NAME, ignoreCase = true)
         }
     }
+    val context = LocalContext.current
 
     val primaryActionButtonColors = ButtonDefaults.buttonColors(
         containerColor = MaterialTheme.colorScheme.primary,
@@ -699,6 +704,33 @@ fun TimeTrackingSettingsScreen(
                             }
                         }
                     }
+
+                    item {
+                        ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                ListItem(
+                                    modifier = Modifier.clickable {
+                                        context.startActivity(
+                                            Intent(
+                                                Intent.ACTION_VIEW,
+                                                Uri.parse(PRIVACY_POLICY_URL)
+                                            )
+                                        )
+                                    },
+                                    headlineContent = { Text("Privacy Policy") },
+                                    supportingContent = {
+                                        Text("View how CallTracker uses call, contact and Timesmith data.")
+                                    },
+                                    trailingContent = {
+                                        Icon(
+                                            imageVector = Icons.Default.OpenInNew,
+                                            contentDescription = null
+                                        )
+                                    }
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -813,3 +845,5 @@ private fun ThemeChips(
 private fun permissionLabel(granted: Boolean): String {
     return if (granted) "Granted" else "Not granted"
 }
+
+private const val PRIVACY_POLICY_URL = "https://calltracker-privacy.web.app"
