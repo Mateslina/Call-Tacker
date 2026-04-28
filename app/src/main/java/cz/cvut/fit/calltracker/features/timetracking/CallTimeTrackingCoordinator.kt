@@ -46,7 +46,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
     private val settings: TimeTrackingSettings,
     private val contactsRepository: ContactsRepository,
     private val exportedCallsStore: ExportedCallsStore,
-    private val callExportRepository: CallExportRepository
+    private val callExportRepository: CallExportRepository,
+    private val callAssignmentSyncer: CallAssignmentSyncer
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -160,6 +161,17 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
 
         val startNumber = event.number
+
+        runCatching {
+            callAssignmentSyncer.syncCallTrackerMappingsFromApi(forceRefresh = true)
+        }.onFailure { throwable ->
+            Log.w(
+                TAG,
+                "Could not sync CallTracker mappings before automatic call start, using local mapping cache",
+                throwable
+            )
+        }
+
         val resolvedMapping = matcher.resolveForNumber(startNumber)
         val assignment = resolveAutomaticAssignment(resolvedMapping)
         val initialDisplayName = resolveDisplayNameForNumber(startNumber)

@@ -11,6 +11,7 @@ import cz.cvut.fit.calltracker.features.recents.domain.model.CallLogEntry
 import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_COLOR
 import cz.cvut.fit.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.cvut.fit.calltracker.features.timetracking.export.ExportedCallsStore
+import cz.cvut.fit.calltracker.features.timetracking.CallAssignmentSyncer
 import cz.cvut.fit.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.cvut.fit.calltracker.features.timetracking.export.model.CallExportBatchResult
 import cz.cvut.fit.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
@@ -27,7 +28,8 @@ class CallExportRepositoryImpl @Inject constructor(
     private val pendingExportDao: PendingTimesmithExportDao,
     private val pendingExportJson: TimesmithPendingExportJson,
     private val exportedCallsStore: ExportedCallsStore,
-    private val matcher: PhoneNumberProjectMatcher
+    private val matcher: PhoneNumberProjectMatcher,
+    private val callAssignmentSyncer: CallAssignmentSyncer
 ) : CallExportRepository {
 
     override suspend fun exportCalls(
@@ -97,6 +99,16 @@ class CallExportRepositoryImpl @Inject constructor(
     }
 
     override suspend fun processPendingExports(): Int {
+        runCatching {
+            callAssignmentSyncer.syncCallTrackerMappingsFromApi(forceRefresh = true)
+        }.onFailure { throwable ->
+            Log.w(
+                TAG,
+                "Could not sync CallTracker mappings before processing pending exports, using stored local values",
+                throwable
+            )
+        }
+
         val pendingItems = pendingExportDao.getPendingOrFailed()
         var successCount = 0
 
