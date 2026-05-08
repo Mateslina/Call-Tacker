@@ -38,18 +38,24 @@ class TimeEntryAssignmentResolver @Inject constructor(
             requiredSyncTagId = requiredSyncTagId
         )
         val billable = mapping?.billable ?: settings.isDefaultBillable()
+        val suppressIntegrationAutoMapping = mapping?.suppressIntegrationAutoMapping == true
 
-        val integrationAssignments = integrationAssignmentResolver.resolveForAssignment(
-            projectId = projectId,
-            tagIds = tagIds,
-            explicitAssignments = mapping?.integrationAssignments.orEmpty()
-        )
+        val integrationAssignments = if (suppressIntegrationAutoMapping) {
+            emptyList()
+        } else {
+            integrationAssignmentResolver.resolveForAssignment(
+                projectId = projectId,
+                tagIds = tagIds,
+                explicitAssignments = mapping?.integrationAssignments.orEmpty()
+            )
+        }
 
         return ResolvedCallAssignment(
             projectId = projectId,
             tagIds = tagIds,
             billable = billable,
-            integrationAssignments = integrationAssignments
+            integrationAssignments = integrationAssignments,
+            suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
         )
     }
 
@@ -58,24 +64,30 @@ class TimeEntryAssignmentResolver @Inject constructor(
         tagIds: List<String>,
         billable: Boolean,
         explicitIntegrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
-        requiredSyncTagId: String? = null
+        requiredSyncTagId: String? = null,
+        suppressIntegrationAutoMapping: Boolean = false
     ): ResolvedCallAssignment {
         val cleanedTagIds = ensureRequiredSyncTagId(
             tagIds = tagIds,
             requiredSyncTagId = requiredSyncTagId
         )
 
-        val integrationAssignments = integrationAssignmentResolver.resolveForAssignment(
-            projectId = projectId,
-            tagIds = cleanedTagIds,
-            explicitAssignments = explicitIntegrationAssignments
-        )
+        val integrationAssignments = if (suppressIntegrationAutoMapping) {
+            emptyList()
+        } else {
+            integrationAssignmentResolver.resolveForAssignment(
+                projectId = projectId,
+                tagIds = cleanedTagIds,
+                explicitAssignments = explicitIntegrationAssignments
+            )
+        }
 
         return ResolvedCallAssignment(
             projectId = projectId,
             tagIds = cleanedTagIds,
             billable = billable,
-            integrationAssignments = integrationAssignments
+            integrationAssignments = integrationAssignments,
+            suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
         )
     }
 

@@ -30,11 +30,6 @@ class CallAssignmentSyncer @Inject constructor(
 
     private val syncMutex = Mutex()
 
-    /**
-     * Full backfill sync. This is intentionally no longer used in the critical call-start path.
-     * It updates one newest mapping per phone number, instead of repeatedly resolving every
-     * historical time entry and causing many integration metadata calls.
-     */
     suspend fun syncCallTrackerMappingsFromApi(
         forceRefresh: Boolean = true
     ): Int = syncMutex.withLock {
@@ -108,11 +103,6 @@ class CallAssignmentSyncer @Inject constructor(
         savedCount
     }
 
-    /**
-     * Fast targeted sync for one phone number. It is safe to call shortly before starting
-     * an automatic call timer because it only resolves the newest matching entry for the
-     * current number and at most one detailed time-entry response.
-     */
     suspend fun syncLatestMappingForNumber(
         number: String?,
         forceRefresh: Boolean = true
@@ -211,14 +201,14 @@ class CallAssignmentSyncer @Inject constructor(
         integrations: List<TimesmithIntegrationAdapter>,
         logPrefix: String
     ): Boolean {
-        val detailedEntry = loadDetailedEntryOrFallback(pair.entry)
+        val detailedEntry = loadDetailedEntryOrNull(pair.entry) ?: return false
 
         val resolvedLinks = resolveIntegrationAssignmentsForEntry(
             entry = detailedEntry,
             integrations = integrations
         )
 
-        if (resolvedLinks.fromEntryLinks && resolvedLinks.assignments.isNotEmpty()) {
+        if (resolvedLinks.assignments.isNotEmpty()) {
             matcher.rememberLastIntegrationAssignmentsForNumber(
                 number = pair.call.number,
                 assignments = resolvedLinks.assignments
@@ -229,7 +219,8 @@ class CallAssignmentSyncer @Inject constructor(
             projectId = detailedEntry.projectId,
             tagIds = detailedEntry.safeTagIds,
             billable = detailedEntry.billable,
-            explicitIntegrationAssignments = resolvedLinks.assignments
+            explicitIntegrationAssignments = resolvedLinks.assignments,
+            suppressIntegrationAutoMapping = resolvedLinks.suppressIntegrationAutoMapping
         )
 
         matcher.saveMapping(
@@ -237,41 +228,38 @@ class CallAssignmentSyncer @Inject constructor(
             projectId = resolvedAssignment.projectId,
             tagIds = resolvedAssignment.safeTagIds,
             billable = resolvedAssignment.billable,
-            integrationAssignments = resolvedAssignment.safeIntegrationAssignments
+            integrationAssignments = resolvedAssignment.safeIntegrationAssignments,
+            suppressIntegrationAutoMapping = resolvedAssignment.suppressIntegrationAutoMapping
         )
 
         Log.d(
             TAG,
             "$logPrefix: saved mapping for callLogId=${pair.call.id}, timeEntryId=${detailedEntry.id}, " +
                     "projectId=${resolvedAssignment.projectId}, tagIds=${resolvedAssignment.safeTagIds}, " +
-                    "integrationAssignments=${resolvedAssignment.safeIntegrationAssignments.size}"
+                    "suppressIntegrationAutoMapping=${resolvedAssignment.suppressIntegrationAutoMapping}, " +
+                    "integrationAssignments=${resolvedAssignment.safeIntegrationAssignments.joinToString { assignment ->
+                        "${assignment.normalizedLinkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
+                    }}"
         )
 
         return true
     }
 
-    private suspend fun loadDetailedEntryOrFallback(
+    private suspend fun loadDetailedEntryOrNull(
         entry: TimesmithTimeEntry
-    ): TimesmithTimeEntry {
-        /*
-         * Always prefer the detail endpoint here. The list cache can contain an older
-         * project link while the user has already changed the entry in Timesmith UI
-         * to a concrete Redmine issue/task. Timesmith displays the integration target
-         * from the entry links, so this sync path must read the current server-side
-         * links before saving the phone-number mapping.
-         */
+    ): TimesmithTimeEntry? {
         return runCatching {
             timesmithRepository.getTimeEntry(entry.id)
         }.onFailure { throwable ->
             Log.w(
                 TAG,
-                "syncCallTrackerMappingsFromApi: failed to load detailed time entry id=${entry.id}, using cached entry",
+                "syncCallTrackerMappingsFromApi: failed to load detailed time entry id=${entry.id}, skipping mapping update",
                 throwable
             )
-        }.getOrDefault(entry)
+        }.getOrNull()
     }
 
-    private suspend fun resolveIntegrationAssignmentsForEntry(
+    private fun resolveIntegrationAssignmentsForEntry(
         entry: TimesmithTimeEntry,
         integrations: List<TimesmithIntegrationAdapter>
     ): EntryIntegrationAssignments {
@@ -289,39 +277,21 @@ class CallAssignmentSyncer @Inject constructor(
             .filter { it.isValid }
             .distinctBy { it.dedupeKey() }
 
-        if (assignmentsFromLinks.isNotEmpty()) {
-            Log.d(
-                TAG,
-                "Resolved integration assignments from entry links: " +
-                        "timeEntryId=${entry.id}, " +
-                        "count=${assignmentsFromLinks.size}, " +
-                        "hasIssue=${assignmentsFromLinks.any { it.hasIssueTarget }}, " +
-                        "assignments=${assignmentsFromLinks.joinToString { assignment ->
-                            "${assignment.linkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
-                        }}"
-            )
-
-            return EntryIntegrationAssignments(
-                assignments = assignmentsFromLinks,
-                fromEntryLinks = true
-            )
-        }
-
         Log.d(
             TAG,
-            "No integration links found on time entry; falling back to project/tag mappings: " +
+            "Resolved integration assignments from detailed entry links: " +
                     "timeEntryId=${entry.id}, " +
-                    "hasExplicitLinksPayload=${entry.hasExplicitLinksPayload}"
+                    "rawLinks=${entry.links.size}, " +
+                    "linkCount=${assignmentsFromLinks.size}, " +
+                    "suppressIntegrationAutoMapping=${assignmentsFromLinks.isEmpty()}, " +
+                    "assignments=${assignmentsFromLinks.joinToString { assignment ->
+                        "${assignment.normalizedLinkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
+                    }}"
         )
 
         return EntryIntegrationAssignments(
-            assignments = assignmentResolver.resolveForSelectedAssignment(
-                projectId = entry.projectId,
-                tagIds = entry.safeTagIds,
-                billable = entry.billable,
-                explicitIntegrationAssignments = emptyList()
-            ).safeIntegrationAssignments,
-            fromEntryLinks = false
+            assignments = assignmentsFromLinks,
+            suppressIntegrationAutoMapping = assignmentsFromLinks.isEmpty()
         )
     }
 
@@ -472,7 +442,7 @@ class CallAssignmentSyncer @Inject constructor(
 
     private data class EntryIntegrationAssignments(
         val assignments: List<TimeEntryIntegrationAssignment>,
-        val fromEntryLinks: Boolean
+        val suppressIntegrationAutoMapping: Boolean
     )
 
     private data class MatchedCallTimeEntry(

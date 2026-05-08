@@ -61,21 +61,21 @@ class PhoneNumberMappingStore @Inject constructor(
         prefix: String,
         mapping: PhoneNumberMapping
     ) {
-        /*
-         * Full latest-state replacement.
-         *
-         * Do not merge with old assignments here. If the latest known Timesmith
-         * state says project, project must replace old issue.
-         */
+        val suppressIntegrationAutoMapping = mapping.suppressIntegrationAutoMapping &&
+                mapping.integrationAssignments.none { it.isValid }
+
         prefs.edit()
             .putString("${prefix}project", mapping.projectId)
             .putString("${prefix}tags", mapping.tagIds.joinToString(","))
             .putBoolean("${prefix}billable", mapping.billable)
             .putString("${prefix}number", mapping.normalizedNumber)
             .putString("${prefix}lookupKey", mapping.contactLookupKey)
+            .putBoolean("${prefix}suppressIntegrationAutoMapping", suppressIntegrationAutoMapping)
             .putString(
                 "${prefix}integrationAssignments",
-                encodeIntegrationAssignments(mapping.integrationAssignments)
+                encodeIntegrationAssignments(
+                    if (suppressIntegrationAutoMapping) emptyList() else mapping.integrationAssignments
+                )
             )
             .apply()
     }
@@ -89,12 +89,14 @@ class PhoneNumberMappingStore @Inject constructor(
         val tagsRaw = prefs.getString("${prefix}tags", null)
         val hasBillable = prefs.contains("${prefix}billable")
         val integrationsRaw = prefs.getString("${prefix}integrationAssignments", null)
+        val hasSuppressFlag = prefs.contains("${prefix}suppressIntegrationAutoMapping")
 
         if (
             project == null &&
             tagsRaw == null &&
             !hasBillable &&
-            integrationsRaw.isNullOrBlank()
+            integrationsRaw.isNullOrBlank() &&
+            !hasSuppressFlag
         ) {
             return null
         }
@@ -108,6 +110,10 @@ class PhoneNumberMappingStore @Inject constructor(
         val billable = prefs.getBoolean("${prefix}billable", true)
         val storedNumber = prefs.getString("${prefix}number", null)
         val storedLookupKey = prefs.getString("${prefix}lookupKey", null)
+        val suppressIntegrationAutoMapping = prefs.getBoolean(
+            "${prefix}suppressIntegrationAutoMapping",
+            false
+        )
 
         return PhoneNumberMapping(
             normalizedNumber = storedNumber ?: fallbackNormalizedNumber,
@@ -115,7 +121,12 @@ class PhoneNumberMappingStore @Inject constructor(
             projectId = project,
             tagIds = tagIds,
             billable = billable,
-            integrationAssignments = decodeIntegrationAssignments(integrationsRaw)
+            integrationAssignments = if (suppressIntegrationAutoMapping) {
+                emptyList()
+            } else {
+                decodeIntegrationAssignments(integrationsRaw)
+            },
+            suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
         )
     }
 

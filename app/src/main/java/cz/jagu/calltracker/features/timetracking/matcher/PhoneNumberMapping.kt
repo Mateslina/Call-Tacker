@@ -8,5 +8,6 @@ data class PhoneNumberMapping(
     val projectId: String?,
     val tagIds: List<String>,
     val billable: Boolean,
-    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
+    val suppressIntegrationAutoMapping: Boolean = false
 )

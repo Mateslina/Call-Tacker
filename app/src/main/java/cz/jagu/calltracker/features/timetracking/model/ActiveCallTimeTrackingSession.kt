@@ -9,7 +9,8 @@ data class ActiveCallTimeTrackingSession(
     val number: String?,
     val contactLookupKey: String?,
     val shouldRestorePausedTimer: Boolean = false,
-    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
+    val suppressIntegrationAutoMapping: Boolean = false
 ) {
     val safeTagIds: List<String>
         get() = tagIds.filter { it.isNotBlank() }.distinct()

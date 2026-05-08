@@ -70,9 +70,12 @@ class CallTimeTrackingStore @Inject constructor(
             .putString(KEY_ACTIVE_NUMBER, session.number)
             .putString(KEY_ACTIVE_CONTACT_LOOKUP_KEY, session.contactLookupKey)
             .putBoolean(KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER, session.shouldRestorePausedTimer)
+            .putBoolean(KEY_ACTIVE_SUPPRESS_INTEGRATION_AUTO_MAPPING, session.suppressIntegrationAutoMapping)
             .putString(
                 KEY_ACTIVE_INTEGRATION_ASSIGNMENTS,
-                encodeIntegrationAssignments(session.safeIntegrationAssignments)
+                encodeIntegrationAssignments(
+                    if (session.suppressIntegrationAutoMapping) emptyList() else session.safeIntegrationAssignments
+                )
             )
             .apply()
     }
@@ -90,6 +93,10 @@ class CallTimeTrackingStore @Inject constructor(
         val shouldRestorePausedTimer =
             prefs.getBoolean(KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER, false)
         val integrationsRaw = prefs.getString(KEY_ACTIVE_INTEGRATION_ASSIGNMENTS, null)
+        val suppressIntegrationAutoMapping = prefs.getBoolean(
+            KEY_ACTIVE_SUPPRESS_INTEGRATION_AUTO_MAPPING,
+            false
+        )
 
         return ActiveCallTimeTrackingSession(
             timesmithEntryId = entryId,
@@ -100,7 +107,12 @@ class CallTimeTrackingStore @Inject constructor(
             number = number,
             contactLookupKey = contactLookupKey,
             shouldRestorePausedTimer = shouldRestorePausedTimer,
-            integrationAssignments = decodeIntegrationAssignments(integrationsRaw)
+            integrationAssignments = if (suppressIntegrationAutoMapping) {
+                emptyList()
+            } else {
+                decodeIntegrationAssignments(integrationsRaw)
+            },
+            suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
         )
     }
 
@@ -108,7 +120,8 @@ class CallTimeTrackingStore @Inject constructor(
         projectId: String?,
         tagIds: List<String>,
         billable: Boolean,
-        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
+        suppressIntegrationAutoMapping: Boolean = false
     ) {
         val current = getActiveCallSession() ?: return
 
@@ -117,9 +130,14 @@ class CallTimeTrackingStore @Inject constructor(
                 projectId = projectId,
                 tagIds = tagIds.filter { it.isNotBlank() }.distinct(),
                 billable = billable,
-                integrationAssignments = integrationAssignments
-                    .filter { it.isValid }
-                    .distinctBy { it.dedupeKey() }
+                integrationAssignments = if (suppressIntegrationAutoMapping) {
+                    emptyList()
+                } else {
+                    integrationAssignments
+                        .filter { it.isValid }
+                        .distinctBy { it.dedupeKey() }
+                },
+                suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
             )
         )
     }
@@ -134,6 +152,7 @@ class CallTimeTrackingStore @Inject constructor(
             .remove(KEY_ACTIVE_NUMBER)
             .remove(KEY_ACTIVE_CONTACT_LOOKUP_KEY)
             .remove(KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER)
+            .remove(KEY_ACTIVE_SUPPRESS_INTEGRATION_AUTO_MAPPING)
             .remove(KEY_ACTIVE_INTEGRATION_ASSIGNMENTS)
             .apply()
     }
@@ -278,6 +297,8 @@ class CallTimeTrackingStore @Inject constructor(
         private const val KEY_ACTIVE_CONTACT_LOOKUP_KEY = "active.contactLookupKey"
         private const val KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER =
             "active.shouldRestorePausedTimer"
+        private const val KEY_ACTIVE_SUPPRESS_INTEGRATION_AUTO_MAPPING =
+            "active.suppressIntegrationAutoMapping"
         private const val KEY_ACTIVE_INTEGRATION_ASSIGNMENTS =
             "active.integrationAssignments"
 

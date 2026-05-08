@@ -4,15 +4,6 @@ import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssig
 
 object IntegrationAssignmentMerger {
 
-    /**
-     * Normalizes one current batch of assignments.
-     *
-     * Inside one batch, issue is more specific than project for the same
-     * integration instance. This is still correct because Timesmith stores only
-     * one link per timeEntryId + instanceId.
-     *
-     * This function does NOT compare old vs new state.
-     */
     fun collapseCurrentBatch(
         assignments: List<TimeEntryIntegrationAssignment>
     ): List<TimeEntryIntegrationAssignment> {
@@ -52,17 +43,6 @@ object IntegrationAssignmentMerger {
             .distinctBy { it.dedupeKey() }
     }
 
-    /**
-     * Merges old and new assignment state.
-     *
-     * Important:
-     * INCOMING state wins over EXISTING state.
-     *
-     * This is needed because the user's last Timesmith edit must be respected.
-     * If an old saved mapping points to a concrete Redmine issue and the latest
-     * Timesmith entry was changed back to a generic Redmine project link, the
-     * project link must replace the issue link.
-     */
     fun mergeIncomingWins(
         existing: List<TimeEntryIntegrationAssignment>,
         incoming: List<TimeEntryIntegrationAssignment>
@@ -102,9 +82,34 @@ object IntegrationAssignmentMerger {
         primary: TimeEntryIntegrationAssignment,
         fallbacks: List<TimeEntryIntegrationAssignment>
     ): TimeEntryIntegrationAssignment {
-        val projectFallback = fallbacks.firstOrNull { it.hasProjectTarget }
-        val activityFallback = fallbacks.firstOrNull { it.hasActivityTarget }
-        val issueFallback = fallbacks.firstOrNull { it.hasIssueTarget }
+        val projectFallback = fallbacks.firstOrNull {
+            !it.remoteProjectId.isNullOrBlank()
+        }
+        val activityFallback = fallbacks.firstOrNull {
+            !it.remoteActivityId.isNullOrBlank()
+        }
+        val issueFallback = fallbacks.firstOrNull {
+            !it.remoteIssueId.isNullOrBlank()
+        }
+
+        val resolvedLinkType = when {
+            primary.normalizedLinkType == TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE ||
+                    !primary.remoteIssueId.isNullOrBlank() -> {
+                TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE
+            }
+
+            primary.normalizedLinkType == TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT ||
+                    !primary.remoteProjectId.isNullOrBlank() -> {
+                TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT
+            }
+
+            primary.normalizedLinkType == TimeEntryIntegrationAssignment.LINK_TYPE_ACTIVITY ||
+                    !primary.remoteActivityId.isNullOrBlank() -> {
+                TimeEntryIntegrationAssignment.LINK_TYPE_ACTIVITY
+            }
+
+            else -> primary.linkType
+        }
 
         return primary.copy(
             remoteProjectId = primary.remoteProjectId
@@ -127,14 +132,7 @@ object IntegrationAssignmentMerger {
                 ?: activityFallback?.remoteActivityName
                 ?: projectFallback?.remoteActivityName
                 ?: issueFallback?.remoteActivityName,
-            linkType = when {
-                primary.hasIssueTarget -> TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE
-                primary.hasProjectTarget -> TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT
-                primary.hasActivityTarget -> primary.linkType
-                    ?: TimeEntryIntegrationAssignment.LINK_TYPE_ACTIVITY
-
-                else -> primary.linkType
-            }
+            linkType = resolvedLinkType
         )
     }
 }

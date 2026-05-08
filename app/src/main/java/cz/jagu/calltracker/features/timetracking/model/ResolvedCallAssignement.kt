@@ -4,7 +4,8 @@ data class ResolvedCallAssignment(
     val projectId: String?,
     val tagIds: List<String>,
     val billable: Boolean,
-    val integrationAssignments: List<TimeEntryIntegrationAssignment>
+    val integrationAssignments: List<TimeEntryIntegrationAssignment>,
+    val suppressIntegrationAutoMapping: Boolean = false
 ) {
     val safeTagIds: List<String>
         get() = tagIds.filter { it.isNotBlank() }.distinct()

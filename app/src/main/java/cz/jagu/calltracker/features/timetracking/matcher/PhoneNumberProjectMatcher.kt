@@ -46,7 +46,13 @@ class PhoneNumberProjectMatcher @Inject constructor(
                 projectId = null,
                 tagIds = emptyList(),
                 billable = true,
-                integrationAssignments = lastIntegrationAssignments
+                integrationAssignments = lastIntegrationAssignments,
+                suppressIntegrationAutoMapping = false
+            )
+
+            baseMapping.suppressIntegrationAutoMapping -> baseMapping.copy(
+                integrationAssignments = emptyList(),
+                suppressIntegrationAutoMapping = true
             )
 
             lastIntegrationAssignments.isEmpty() -> baseMapping
@@ -55,7 +61,8 @@ class PhoneNumberProjectMatcher @Inject constructor(
                 integrationAssignments = IntegrationAssignmentMerger.mergeIncomingWins(
                     existing = baseMapping.integrationAssignments,
                     incoming = lastIntegrationAssignments
-                )
+                ),
+                suppressIntegrationAutoMapping = false
             )
         }
 
@@ -65,6 +72,7 @@ class PhoneNumberProjectMatcher @Inject constructor(
                     "contactLookupKey=$contactLookupKey, " +
                     "projectId=${result?.projectId}, " +
                     "tagIds=${result?.tagIds}, " +
+                    "suppressIntegrationAutoMapping=${result?.suppressIntegrationAutoMapping}, " +
                     "integrationAssignments=${result?.integrationAssignments?.joinToString { assignment ->
                         "${assignment.linkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
                     }}"
@@ -78,7 +86,8 @@ class PhoneNumberProjectMatcher @Inject constructor(
         projectId: String?,
         tagIds: List<String>,
         billable: Boolean,
-        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
+        suppressIntegrationAutoMapping: Boolean = false
     ) {
         val normalized = PhoneNumberNormalizer.normalize(number)
         val contactLookupKey = resolveContactLookupKey(number)
@@ -89,7 +98,8 @@ class PhoneNumberProjectMatcher @Inject constructor(
             projectId = projectId,
             tagIds = tagIds,
             billable = billable,
-            integrationAssignments = integrationAssignments
+            integrationAssignments = integrationAssignments,
+            suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
         )
     }
 
@@ -129,7 +139,8 @@ class PhoneNumberProjectMatcher @Inject constructor(
         projectId: String?,
         tagIds: List<String>,
         billable: Boolean,
-        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
+        suppressIntegrationAutoMapping: Boolean? = null
     ) {
         if (normalizedNumber == null && contactLookupKey == null) {
             return
@@ -143,13 +154,28 @@ class PhoneNumberProjectMatcher @Inject constructor(
             integrationAssignments
         )
 
+        val previousMapping = store.getContactMapping(contactLookupKey)
+            ?: store.getNumberMapping(normalizedNumber)
+
+        val effectiveSuppressIntegrationAutoMapping = when {
+            filteredIntegrationAssignments.isNotEmpty() -> false
+            suppressIntegrationAutoMapping != null -> suppressIntegrationAutoMapping
+            previousMapping?.suppressIntegrationAutoMapping == true -> true
+            else -> false
+        }
+
         val mapping = PhoneNumberMapping(
             normalizedNumber = normalizedNumber,
             contactLookupKey = contactLookupKey,
             projectId = projectId,
             tagIds = filteredTagIds,
             billable = billable,
-            integrationAssignments = filteredIntegrationAssignments
+            integrationAssignments = if (effectiveSuppressIntegrationAutoMapping) {
+                emptyList()
+            } else {
+                filteredIntegrationAssignments
+            },
+            suppressIntegrationAutoMapping = effectiveSuppressIntegrationAutoMapping
         )
 
         if (contactLookupKey != null) {
@@ -160,14 +186,10 @@ class PhoneNumberProjectMatcher @Inject constructor(
             store.saveNumberMapping(mapping)
         }
 
-        /*
-         * This must be replacement-style too. It represents the latest known
-         * integration state, not the most specific historical state.
-         */
         lastIntegrationAssignmentStore.saveForContext(
             normalizedNumber = normalizedNumber,
             contactLookupKey = contactLookupKey,
-            assignments = filteredIntegrationAssignments
+            assignments = mapping.integrationAssignments
         )
 
         Log.d(
@@ -175,7 +197,8 @@ class PhoneNumberProjectMatcher @Inject constructor(
             "saveMappingForContext: normalizedNumber=$normalizedNumber, " +
                     "contactLookupKey=$contactLookupKey, " +
                     "projectId=$projectId, tagIds=$filteredTagIds, " +
-                    "integrationAssignments=${filteredIntegrationAssignments.joinToString { assignment ->
+                    "suppressIntegrationAutoMapping=$effectiveSuppressIntegrationAutoMapping, " +
+                    "integrationAssignments=${mapping.integrationAssignments.joinToString { assignment ->
                         "${assignment.linkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
                     }}"
         )

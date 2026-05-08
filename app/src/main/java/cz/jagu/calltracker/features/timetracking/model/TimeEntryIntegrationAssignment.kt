@@ -17,26 +17,34 @@ data class TimeEntryIntegrationAssignment(
     val remoteIssueUrl: String? = null,
     val linkType: String? = null
 ) {
+    val normalizedLinkType: String
+        get() = when {
+            linkType.equals(LINK_TYPE_ISSUE, ignoreCase = true) -> LINK_TYPE_ISSUE
+            linkType.equals(LINK_TYPE_PROJECT, ignoreCase = true) -> LINK_TYPE_PROJECT
+            linkType.equals(LINK_TYPE_ACTIVITY, ignoreCase = true) -> LINK_TYPE_ACTIVITY
+            !remoteIssueId.isNullOrBlank() -> LINK_TYPE_ISSUE
+            !remoteProjectId.isNullOrBlank() -> LINK_TYPE_PROJECT
+            !remoteActivityId.isNullOrBlank() -> LINK_TYPE_ACTIVITY
+            else -> ""
+        }
+
+    val hasIssueTarget: Boolean
+        get() = normalizedLinkType == LINK_TYPE_ISSUE &&
+                !remoteIssueId.isNullOrBlank()
+
     val hasProjectTarget: Boolean
-        get() = !remoteProjectId.isNullOrBlank()
+        get() = normalizedLinkType == LINK_TYPE_PROJECT &&
+                !remoteProjectId.isNullOrBlank()
 
     val hasActivityTarget: Boolean
         get() = !remoteActivityId.isNullOrBlank()
 
-    val hasIssueTarget: Boolean
-        get() = !remoteIssueId.isNullOrBlank()
-
     val hasAnyRemoteTarget: Boolean
-        get() = hasProjectTarget || hasActivityTarget || hasIssueTarget
-
-    val normalizedLinkType: String
-        get() = when {
-            !linkType.isNullOrBlank() -> linkType
-            hasIssueTarget -> LINK_TYPE_ISSUE
-            hasProjectTarget -> LINK_TYPE_PROJECT
-            hasActivityTarget -> LINK_TYPE_ACTIVITY
-            else -> ""
-        }
+        get() = hasIssueTarget ||
+                hasProjectTarget ||
+                hasActivityTarget ||
+                !remoteIssueId.isNullOrBlank() ||
+                !remoteProjectId.isNullOrBlank()
 
     val isValid: Boolean
         get() = instanceId.isNotBlank() &&
@@ -63,15 +71,19 @@ data class TimeEntryIntegrationAssignment(
             )
         }
 
-        return TimeEntryLinkRequest(
-            linkType = LINK_TYPE_PROJECT,
-            externalIssueId = remoteProjectId.orEmpty(),
-            externalIssueKey = remoteProjectKey ?: remoteProjectId,
-            externalIssueTitle = remoteProjectName,
-            externalIssueUrl = remoteProjectUrl,
-            externalProjectName = remoteProjectName,
-            activityId = remoteActivityId?.toIntOrNull()
-        )
+        if (hasProjectTarget) {
+            return TimeEntryLinkRequest(
+                linkType = LINK_TYPE_PROJECT,
+                externalIssueId = remoteProjectId.orEmpty(),
+                externalIssueKey = remoteProjectKey,
+                externalIssueTitle = remoteProjectName,
+                externalIssueUrl = remoteProjectUrl,
+                externalProjectName = remoteProjectName,
+                activityId = remoteActivityId?.toIntOrNull()
+            )
+        }
+
+        return null
     }
 
     fun dedupeKey(): String {

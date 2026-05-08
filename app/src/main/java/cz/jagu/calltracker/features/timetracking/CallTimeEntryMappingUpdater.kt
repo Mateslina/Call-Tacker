@@ -39,21 +39,7 @@ class CallTimeEntryMappingUpdater @Inject constructor(
         val number = completedContext?.number ?: activeSession?.number
         val contactLookupKey = completedContext?.contactLookupKey ?: activeSession?.contactLookupKey
 
-        /*
-         * Important:
-         * Do not blindly reuse activeSession.safeIntegrationAssignments here.
-         *
-         * The active session may still contain an older Redmine issue link. If the
-         * user later changes the Timesmith entry back to a generic project link,
-         * reusing the old session assignment would save the issue again and the
-         * next automatic call would incorrectly link to that old issue.
-         *
-         * Therefore the order is:
-         * 1. use explicitly supplied fresh assignments, if caller provided them
-         * 2. otherwise read the current entry detail from Timesmith and use its links
-         * 3. otherwise fall back to normal project/tag integration mappings
-         */
-        val latestExplicitAssignments = resolveLatestExplicitIntegrationAssignments(
+        val latestIntegrationState = resolveLatestIntegrationState(
             entryId = entryId,
             explicitIntegrationAssignments = explicitIntegrationAssignments
         )
@@ -62,7 +48,8 @@ class CallTimeEntryMappingUpdater @Inject constructor(
             projectId = projectId,
             tagIds = cleanedTagIds,
             billable = billable,
-            explicitIntegrationAssignments = latestExplicitAssignments
+            explicitIntegrationAssignments = latestIntegrationState.assignments,
+            suppressIntegrationAutoMapping = latestIntegrationState.suppressIntegrationAutoMapping
         )
 
         if (number != null || contactLookupKey != null) {
@@ -74,7 +61,8 @@ class CallTimeEntryMappingUpdater @Inject constructor(
                 projectId = resolvedAssignment.projectId,
                 tagIds = resolvedAssignment.safeTagIds,
                 billable = resolvedAssignment.billable,
-                integrationAssignments = resolvedAssignment.safeIntegrationAssignments
+                integrationAssignments = resolvedAssignment.safeIntegrationAssignments,
+                suppressIntegrationAutoMapping = resolvedAssignment.suppressIntegrationAutoMapping
             )
 
             store.saveLastCallContext(
@@ -90,25 +78,32 @@ class CallTimeEntryMappingUpdater @Inject constructor(
                 projectId = resolvedAssignment.projectId,
                 tagIds = resolvedAssignment.safeTagIds,
                 billable = resolvedAssignment.billable,
-                integrationAssignments = resolvedAssignment.safeIntegrationAssignments
+                integrationAssignments = resolvedAssignment.safeIntegrationAssignments,
+                suppressIntegrationAutoMapping = resolvedAssignment.suppressIntegrationAutoMapping
             )
         }
     }
 
-    private suspend fun resolveLatestExplicitIntegrationAssignments(
+    private suspend fun resolveLatestIntegrationState(
         entryId: String,
         explicitIntegrationAssignments: List<TimeEntryIntegrationAssignment>
-    ): List<TimeEntryIntegrationAssignment> {
+    ): LatestIntegrationState {
         val cleanedExplicit = IntegrationAssignmentMerger.collapseCurrentBatch(
             explicitIntegrationAssignments
         )
 
         if (cleanedExplicit.isNotEmpty()) {
-            return cleanedExplicit
+            return LatestIntegrationState(
+                assignments = cleanedExplicit,
+                suppressIntegrationAutoMapping = false
+            )
         }
 
         if (entryId.isBlank() || !timesmithRepository.isLoggedIn()) {
-            return emptyList()
+            return LatestIntegrationState(
+                assignments = emptyList(),
+                suppressIntegrationAutoMapping = false
+            )
         }
 
         val integrations = runCatching {
@@ -130,10 +125,18 @@ class CallTimeEntryMappingUpdater @Inject constructor(
                 "Could not load detailed time entry while updating edited call mapping: entryId=$entryId",
                 throwable
             )
-        }.getOrNull() ?: return emptyList()
+        }.getOrNull() ?: return LatestIntegrationState(
+            assignments = emptyList(),
+            suppressIntegrationAutoMapping = false
+        )
 
-        return detailedEntry.toIntegrationAssignments(
+        val assignments = detailedEntry.toIntegrationAssignments(
             integrations = integrations
+        )
+
+        return LatestIntegrationState(
+            assignments = assignments,
+            suppressIntegrationAutoMapping = assignments.isEmpty()
         )
     }
 
@@ -164,6 +167,11 @@ class CallTimeEntryMappingUpdater @Inject constructor(
             }
         }?.id
     }
+
+    private data class LatestIntegrationState(
+        val assignments: List<TimeEntryIntegrationAssignment>,
+        val suppressIntegrationAutoMapping: Boolean
+    )
 
     private companion object {
         private const val TAG = "CallMappingUpdater"
