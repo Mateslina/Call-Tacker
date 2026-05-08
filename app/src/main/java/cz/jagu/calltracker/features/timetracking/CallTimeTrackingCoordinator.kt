@@ -385,7 +385,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         Log.d(
             TAG,
-            "Stopped call entry state: stopResponse=${entrySummary(stopped)}, " +
+            "Stopped call entry state: " +
+                    "stopResponse=${entrySummary(stopped)}, " +
                     "firstRefreshed=${entrySummary(firstRefreshedStopped)}, " +
                     "localOnly=$localOnlySession"
         )
@@ -417,6 +418,14 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
         )
 
+        /*
+         * Important:
+         * Do NOT sync latest phone mapping here.
+         *
+         * At this point the Timesmith entry already exists and the user may have edited it
+         * manually during the active call. Finalization must not overwrite that manual edit
+         * with an older cached phone-number mapping.
+         */
         Log.d(
             TAG,
             "Skipping latest mapping sync before final update. " +
@@ -427,46 +436,60 @@ class CallTimeTrackingCoordinator @Inject constructor(
             null
         } else {
             refreshStoppedEntryWithRetry(
-                entryId = stopped?.id ?: firstRefreshedStopped?.id ?: activeCallSession.timesmithEntryId
+                entryId = firstRefreshedStopped?.id ?: stopped?.id ?: activeCallSession.timesmithEntryId
             )
         }
 
-        val refreshedStopped = finalRefreshedStopped ?: firstRefreshedStopped
+        val effectiveStopped = finalRefreshedStopped ?: firstRefreshedStopped ?: stopped
 
         Log.d(
             TAG,
-            "Final stopped call entry state: finalRefreshed=${entrySummary(finalRefreshedStopped)}, " +
-                    "effectiveRefreshed=${entrySummary(refreshedStopped)}"
+            "Final stopped call entry state: " +
+                    "finalRefreshed=${entrySummary(finalRefreshedStopped)}, " +
+                    "effectiveRefreshed=${entrySummary(effectiveStopped)}"
         )
 
         val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
-        val latestMapping = matcher.resolveForNumber(finalNumber)
+        val latestCachedMapping = matcher.resolveForNumber(finalNumber)
 
-        val baseProjectId = mergeProjectId(
-            remotePrimary = refreshedStopped?.projectId,
-            remoteFallback = stopped?.projectId,
-            localFallback = activeCallSession.projectId
-        )
+        /*
+         * Current Timesmith entry is the source of truth after the timer exists.
+         *
+         * This preserves manual user edits made in Timesmith during the call:
+         * - normal Timesmith project change
+         * - tag change
+         * - billable change
+         * - removed integration link
+         * - project integration link
+         * - issue integration link
+         */
+        val baseProjectId = if (effectiveStopped != null) {
+            effectiveStopped.projectId
+        } else {
+            latestCachedMapping?.projectId ?: activeCallSession.projectId
+        }
 
         val baseTagIds = ensureRequiredSyncTagId(
-            tagIds = mergeTagIds(
-                remotePrimary = refreshedStopped?.safeTagIds,
-                remoteFallback = stopped?.safeTagIds,
-                localFallback = activeCallSession.tagIds
-            ),
+            tagIds = if (effectiveStopped != null) {
+                effectiveStopped.safeTagIds
+            } else {
+                latestCachedMapping?.tagIds ?: activeCallSession.tagIds
+            },
             requiredSyncTagId = requiredSyncTagId
         )
 
-        val baseBillable =
-            refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
-
-        val stoppedEntryLinkStateKnown = refreshedStopped != null
+        val baseBillable = if (effectiveStopped != null) {
+            effectiveStopped.billable
+        } else {
+            latestCachedMapping?.billable ?: activeCallSession.billable
+        }
 
         val stoppedEntryIntegrationAssignments = resolveIntegrationAssignmentsFromEntryLinks(
-            entry = refreshedStopped,
+            entry = effectiveStopped,
             context = "refreshed stopped call entry before final assignment"
         )
 
+        val stoppedEntryLinkStateKnown = effectiveStopped != null
         val stoppedEntrySaysNoIntegrationLinks =
             stoppedEntryLinkStateKnown && stoppedEntryIntegrationAssignments.isEmpty()
 
@@ -479,67 +502,51 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
 
         val suppressIntegrationAutoMapping = when {
-
             stoppedEntrySaysNoIntegrationLinks -> true
-
             stoppedEntryIntegrationAssignments.isNotEmpty() -> false
-
-            latestMapping?.suppressIntegrationAutoMapping == true -> true
-
+            latestCachedMapping?.suppressIntegrationAutoMapping == true -> true
             activeCallSession.suppressIntegrationAutoMapping -> true
-
             else -> false
         }
 
         val explicitIntegrationAssignments = when {
-            suppressIntegrationAutoMapping -> {
-                emptyList()
-            }
+            suppressIntegrationAutoMapping -> emptyList()
 
             stoppedEntryIntegrationAssignments.isNotEmpty() -> {
                 stoppedEntryIntegrationAssignments
             }
 
-            latestMapping?.integrationAssignments?.isNotEmpty() == true -> {
-                latestMapping.integrationAssignments
+            /*
+             * Only use cached mapping links if we do not have a current stopped entry.
+             * If we have the stopped entry, it is the source of truth.
+             */
+            effectiveStopped == null && latestCachedMapping?.integrationAssignments?.isNotEmpty() == true -> {
+                latestCachedMapping.integrationAssignments
             }
 
-            stoppedEntryLinkStateKnown -> {
-                emptyList()
-            }
-
-            else -> {
+            effectiveStopped == null -> {
                 activeCallSession.safeIntegrationAssignments
             }
+
+            else -> emptyList()
         }
 
-        val latestAssignment = if (latestMapping != null) {
-            assignmentResolver.resolveForSelectedAssignment(
-                projectId = latestMapping.projectId,
-                tagIds = latestMapping.tagIds,
-                billable = latestMapping.billable,
-                explicitIntegrationAssignments = explicitIntegrationAssignments,
-                requiredSyncTagId = requiredSyncTagId,
-                suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
-            )
-        } else {
-            assignmentResolver.resolveForSelectedAssignment(
-                projectId = baseProjectId,
-                tagIds = baseTagIds,
-                billable = baseBillable,
-                explicitIntegrationAssignments = explicitIntegrationAssignments,
-                requiredSyncTagId = requiredSyncTagId,
-                suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
-            )
-        }
+        val finalAssignment = assignmentResolver.resolveForSelectedAssignment(
+            projectId = baseProjectId,
+            tagIds = baseTagIds,
+            billable = baseBillable,
+            explicitIntegrationAssignments = explicitIntegrationAssignments,
+            requiredSyncTagId = requiredSyncTagId,
+            suppressIntegrationAutoMapping = suppressIntegrationAutoMapping
+        )
 
-        val finalProjectId = latestAssignment.projectId
-        val finalTagIds = latestAssignment.safeTagIds
-        val finalBillable = latestAssignment.billable
-        val finalIntegrationAssignments = latestAssignment.safeIntegrationAssignments
+        val finalProjectId = finalAssignment.projectId
+        val finalTagIds = finalAssignment.safeTagIds
+        val finalBillable = finalAssignment.billable
+        val finalIntegrationAssignments = finalAssignment.safeIntegrationAssignments
 
-        val finalStartTime = refreshedStopped?.startTime ?: stopped?.startTime
-        val finalEndTime = refreshedStopped?.endTime ?: stopped?.endTime ?: finalStartTime
+        val finalStartTime = effectiveStopped?.startTime ?: stopped?.startTime
+        val finalEndTime = effectiveStopped?.endTime ?: stopped?.endTime ?: finalStartTime
         val finalDisplayName = callLog?.displayName ?: resolveDisplayNameForNumber(finalNumber)
         val finalDescription = buildDescription(
             displayName = finalDisplayName,
@@ -547,7 +554,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
         )
 
         if (!localOnlySession) {
-            val finalEntryId = refreshedStopped?.id ?: stopped?.id
+            val finalEntryId = effectiveStopped?.id ?: stopped?.id
             if (!finalEntryId.isNullOrBlank()) {
                 store.saveCallEntryContext(
                     entryId = finalEntryId,
@@ -564,21 +571,21 @@ class CallTimeTrackingCoordinator @Inject constructor(
             "Final merged assignment: projectId=$finalProjectId, " +
                     "tagIds=$finalTagIds, " +
                     "billable=$finalBillable, " +
-                    "suppressIntegrationAutoMapping=${latestAssignment.suppressIntegrationAutoMapping}, " +
+                    "suppressIntegrationAutoMapping=${finalAssignment.suppressIntegrationAutoMapping}, " +
                     "integrationAssignments=${finalIntegrationAssignments.joinToString { assignment ->
                         "${assignment.normalizedLinkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
                     }}"
         )
 
-        if (!localOnlySession && refreshedStopped != null && finalStartTime != null && finalEndTime != null) {
+        if (!localOnlySession && effectiveStopped != null && finalStartTime != null && finalEndTime != null) {
             Log.d(
                 TAG,
-                "Updating stopped call entry: id=${refreshedStopped.id}, " +
+                "Updating stopped call entry: id=${effectiveStopped.id}, " +
                         "description=$finalDescription, " +
                         "projectId=$finalProjectId, " +
                         "tagIds=$finalTagIds, " +
                         "billable=$finalBillable, " +
-                        "suppressIntegrationAutoMapping=${latestAssignment.suppressIntegrationAutoMapping}, " +
+                        "suppressIntegrationAutoMapping=${finalAssignment.suppressIntegrationAutoMapping}, " +
                         "integrationAssignments=${finalIntegrationAssignments.joinToString { assignment ->
                             "${assignment.normalizedLinkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
                         }}"
@@ -586,7 +593,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
             try {
                 val updatedEntry = timesmithRepository.updateTimeEntry(
-                    id = refreshedStopped.id,
+                    id = effectiveStopped.id,
                     request = UpdateTimesmithTimeEntryRequest(
                         description = finalDescription,
                         billable = finalBillable,
@@ -610,22 +617,22 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     tagIds = finalTagIds,
                     billable = finalBillable,
                     integrationAssignments = finalIntegrationAssignments,
-                    suppressIntegrationAutoMapping = latestAssignment.suppressIntegrationAutoMapping
+                    suppressIntegrationAutoMapping = finalAssignment.suppressIntegrationAutoMapping
                 )
 
-                Log.d(TAG, "Stopped call entry updated and mapping saved from merged state")
+                Log.d(TAG, "Stopped call entry updated and mapping saved from current stopped entry state")
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to update stopped call entry or save mapping", t)
             }
         } else {
             Log.d(
                 TAG,
-                "Skipping final update. refreshedStopped=${refreshedStopped != null}, " +
+                "Skipping final update. effectiveStopped=${effectiveStopped != null}, " +
                         "finalStartTime=$finalStartTime, finalEndTime=$finalEndTime, localOnly=$localOnlySession"
             )
 
             try {
-                val linkEntryId = refreshedStopped?.id ?: stopped?.id
+                val linkEntryId = effectiveStopped?.id ?: stopped?.id
                 if (!localOnlySession && !linkEntryId.isNullOrBlank()) {
                     linkIntegrationsBestEffort(
                         entryId = linkEntryId,
@@ -641,21 +648,21 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     tagIds = finalTagIds,
                     billable = finalBillable,
                     integrationAssignments = finalIntegrationAssignments,
-                    suppressIntegrationAutoMapping = latestAssignment.suppressIntegrationAutoMapping
+                    suppressIntegrationAutoMapping = finalAssignment.suppressIntegrationAutoMapping
                 )
 
-                Log.d(TAG, "Mapping saved from merged state without final description update")
+                Log.d(TAG, "Mapping saved from current stopped entry state without final description update")
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to save mapping without final description update", t)
             }
         }
 
-        val hasConfirmedRemoteEntry = refreshedStopped != null || stopped != null
+        val hasConfirmedRemoteEntry = effectiveStopped != null || stopped != null
         if (hasConfirmedRemoteEntry) {
             markAutomaticCallAsExported(
                 callLog = callLog,
                 stopped = stopped,
-                refreshedStopped = refreshedStopped,
+                refreshedStopped = effectiveStopped,
                 fallbackEntryId = activeCallSession.timesmithEntryId
             )
         } else {
@@ -803,7 +810,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
     }
 
     private suspend fun refreshStoppedEntryWithRetry(entryId: String?): TimesmithTimeEntry? {
-        val safeEntryId = entryId?.takeIf { it.isNotBlank() } ?: return null
+        val safeEntryId = entryId ?: return null
 
         var latest: TimesmithTimeEntry? = null
 
@@ -812,33 +819,18 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 delay(STOPPED_ENTRY_REFRESH_DELAY_MS)
             }
 
-            val current = try {
+            latest = try {
                 timesmithRepository.getTimeEntry(safeEntryId)
             } catch (t: Throwable) {
                 Log.w(TAG, "Failed to refresh stopped entry on attempt=${attempt + 1}", t)
-                null
-            }
-
-            if (current != null) {
-                latest = current
-
-                if (current.links.isNotEmpty()) {
-                    Log.d(
-                        TAG,
-                        "Stopped entry refreshed with integration links: " +
-                                "entryId=$safeEntryId, attempt=${attempt + 1}, links=${current.links.size}"
-                    )
-                    return current
-                }
+                latest
             }
         }
 
         Log.d(
             TAG,
-            "Stopped entry refresh finished: " +
-                    "entryId=$safeEntryId, " +
-                    "hasEntry=${latest != null}, " +
-                    "links=${latest?.links?.size ?: 0}"
+            "Stopped entry refresh finished: entryId=$safeEntryId, " +
+                    "hasEntry=${latest != null}, links=${latest?.links?.size ?: 0}"
         )
 
         return latest
@@ -1350,9 +1342,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
         private const val CALL_LOG_DURATION_TOLERANCE_SECONDS = 15L
         private const val PERFECT_CALL_LOG_MATCH_SCORE = 0L
         private const val CALL_START_MAPPING_SYNC_TIMEOUT_MS = 3000L
-        private const val CALL_END_MAPPING_SYNC_TIMEOUT_MS = 2_500L
-        private const val STOPPED_ENTRY_REFRESH_ATTEMPTS = 6
-        private const val STOPPED_ENTRY_REFRESH_DELAY_MS = 500L
+        private const val STOPPED_ENTRY_REFRESH_ATTEMPTS = 3
+        private const val STOPPED_ENTRY_REFRESH_DELAY_MS = 250L
         private const val LOCAL_ONLY_SESSION_PREFIX = "local-only:"
         private const val SYNTHETIC_CALL_LOG_ID_PREFIX = "synthetic-call-log:"
         private const val TAG = "CallTimeTracking"
