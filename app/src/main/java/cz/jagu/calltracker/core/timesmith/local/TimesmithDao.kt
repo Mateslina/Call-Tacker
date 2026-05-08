@@ -123,7 +123,7 @@ interface PendingTimesmithExportDao {
     @Query(
         """
         SELECT * FROM timesmith_pending_exports
-        WHERE status IN ('PENDING', 'FAILED')
+        WHERE status IN ('PENDING', 'PENDING_LINK', 'FAILED')
         ORDER BY createdAtEpochMillis ASC
         """
     )
@@ -153,6 +153,26 @@ interface PendingTimesmithExportDao {
     suspend fun updateState(
         id: Long,
         status: PendingTimesmithExportStatus,
+        retryCount: Int,
+        lastErrorMessage: String?
+    )
+
+    @Query(
+        """
+        UPDATE timesmith_pending_exports
+        SET status = :status,
+            createdTimeEntryId = :createdTimeEntryId,
+            integrationAssignmentsJson = :integrationAssignmentsJson,
+            retryCount = :retryCount,
+            lastErrorMessage = :lastErrorMessage
+        WHERE id = :id
+        """
+    )
+    suspend fun updateLinkPendingState(
+        id: Long,
+        status: PendingTimesmithExportStatus,
+        createdTimeEntryId: String,
+        integrationAssignmentsJson: String,
         retryCount: Int,
         lastErrorMessage: String?
     )

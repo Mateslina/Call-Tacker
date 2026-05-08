@@ -20,23 +20,25 @@ import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_CO
 import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.jagu.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.jagu.calltracker.features.timetracking.export.domain.CallExportRepository
-import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberMapping
+import cz.jagu.calltracker.features.timetracking.integration.TimesmithTimeEntryIntegrationLinker
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberNormalizer
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import cz.jagu.calltracker.features.timetracking.model.ActiveCallTimeTrackingSession
-import cz.jagu.calltracker.features.timetracking.model.CallAssignmentProfile
 import cz.jagu.calltracker.features.timetracking.model.PausedTimerSnapshot
+import cz.jagu.calltracker.features.timetracking.model.ResolvedCallAssignment
+import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
+import java.io.IOException
+import java.time.Instant
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.math.abs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import retrofit2.HttpException
-import java.io.IOException
-import java.time.Instant
-import kotlin.math.abs
 
 @Singleton
 class CallTimeTrackingCoordinator @Inject constructor(
@@ -49,7 +51,9 @@ class CallTimeTrackingCoordinator @Inject constructor(
     private val contactsRepository: ContactsRepository,
     private val exportedCallsStore: ExportedCallsStore,
     private val callExportRepository: CallExportRepository,
-    private val callAssignmentSyncer: CallAssignmentSyncer
+    private val callAssignmentSyncer: CallAssignmentSyncer,
+    private val assignmentResolver: TimeEntryAssignmentResolver,
+    private val integrationLinker: TimesmithTimeEntryIntegrationLinker
 ) {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -164,18 +168,16 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         val startNumber = event.number
 
-        runCatching {
-            callAssignmentSyncer.syncCallTrackerMappingsFromApi(forceRefresh = true)
-        }.onFailure { throwable ->
-            Log.w(
-                TAG,
-                "Could not sync CallTracker mappings before automatic call start, using local mapping cache",
-                throwable
-            )
-        }
+        syncLatestMappingForCallStartBestEffort(startNumber)
 
+        val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
         val resolvedMapping = matcher.resolveForNumber(startNumber)
-        val assignment = resolveAutomaticAssignment(resolvedMapping)
+
+        val assignment = assignmentResolver.resolveFromMappingOrDefaults(
+            mapping = resolvedMapping,
+            requiredSyncTagId = requiredSyncTagId
+        )
+
         val initialDisplayName = resolveDisplayNameForNumber(startNumber)
         val description = buildDescription(
             displayName = initialDisplayName,
@@ -206,12 +208,19 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 "Existing remote timer found before call start: id=${currentTimer.id}, description=${currentTimer.description}, projectId=${currentTimer.projectId}, tagIds=${currentTimer.safeTagIds}"
             )
 
+            val pausedIntegrationAssignments = assignmentResolver.resolveForSelectedAssignment(
+                projectId = currentTimer.projectId,
+                tagIds = currentTimer.safeTagIds,
+                billable = currentTimer.billable
+            ).safeIntegrationAssignments
+
             store.savePausedTimer(
                 PausedTimerSnapshot(
                     description = currentTimer.description.orEmpty(),
                     billable = currentTimer.billable,
                     projectId = currentTimer.projectId,
-                    tagIds = currentTimer.safeTagIds
+                    tagIds = currentTimer.safeTagIds,
+                    integrationAssignments = pausedIntegrationAssignments
                 )
             )
 
@@ -260,7 +269,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         Log.d(
             TAG,
-            "Starting remote call timer: description=$description, projectId=${assignment.projectId}, tagIds=${assignment.tagIds}, billable=${assignment.billable}, matchedFromNumber=$startNumber"
+            "Starting remote call timer: description=$description, projectId=${assignment.projectId}, tagIds=${assignment.safeTagIds}, billable=${assignment.billable}, integrationAssignments=${assignment.safeIntegrationAssignments.size}, matchedFromNumber=$startNumber"
         )
 
         val callTimer = tryStartCallTimerWithRecovery(
@@ -285,7 +294,6 @@ class CallTimeTrackingCoordinator @Inject constructor(
             return
         }
 
-        val requiredSyncTagId = cachedRequiredSyncTagIdOrNull()
         val savedProjectId = callTimer.projectId ?: assignment.projectId
         val savedTagIds = ensureRequiredSyncTagId(
             tagIds = if (callTimer.safeTagIds.isNotEmpty()) {
@@ -297,6 +305,20 @@ class CallTimeTrackingCoordinator @Inject constructor(
         )
         val savedBillable = callTimer.billable
 
+        val savedIntegrationAssignments = assignmentResolver.resolveForSelectedAssignment(
+            projectId = savedProjectId,
+            tagIds = savedTagIds,
+            billable = savedBillable,
+            explicitIntegrationAssignments = assignment.safeIntegrationAssignments,
+            requiredSyncTagId = requiredSyncTagId
+        ).safeIntegrationAssignments
+
+        linkIntegrationsBestEffort(
+            entryId = callTimer.id,
+            assignments = savedIntegrationAssignments,
+            context = "after automatic call timer start"
+        )
+
         store.saveActiveCallSession(
             ActiveCallTimeTrackingSession(
                 timesmithEntryId = callTimer.id,
@@ -306,13 +328,14 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 billable = savedBillable,
                 number = startNumber,
                 contactLookupKey = resolvedMapping?.contactLookupKey,
-                shouldRestorePausedTimer = shouldRestorePausedTimer
+                shouldRestorePausedTimer = shouldRestorePausedTimer,
+                integrationAssignments = savedIntegrationAssignments
             )
         )
 
         Log.d(
             TAG,
-            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable, shouldRestorePausedTimer=$shouldRestorePausedTimer"
+            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable, integrationAssignments=${savedIntegrationAssignments.size}, shouldRestorePausedTimer=$shouldRestorePausedTimer"
         )
     }
 
@@ -389,14 +412,18 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
         )
 
-        val finalProjectId = mergeProjectId(
+        syncLatestMappingBeforeFinalUpdateBestEffort(finalNumber)
+
+        val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
+        val latestMapping = matcher.resolveForNumber(finalNumber)
+
+        val baseProjectId = mergeProjectId(
             remotePrimary = refreshedStopped?.projectId,
             remoteFallback = stopped?.projectId,
             localFallback = activeCallSession.projectId
         )
 
-        val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
-        val finalTagIds = ensureRequiredSyncTagId(
+        val baseTagIds = ensureRequiredSyncTagId(
             tagIds = mergeTagIds(
                 remotePrimary = refreshedStopped?.safeTagIds,
                 remoteFallback = stopped?.safeTagIds,
@@ -405,8 +432,29 @@ class CallTimeTrackingCoordinator @Inject constructor(
             requiredSyncTagId = requiredSyncTagId
         )
 
-        val finalBillable =
+        val baseBillable =
             refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
+
+        val latestAssignment = if (latestMapping != null) {
+            assignmentResolver.resolveFromMappingOrDefaults(
+                mapping = latestMapping,
+                requiredSyncTagId = requiredSyncTagId
+            )
+        } else {
+            assignmentResolver.resolveForSelectedAssignment(
+                projectId = baseProjectId,
+                tagIds = baseTagIds,
+                billable = baseBillable,
+                explicitIntegrationAssignments = activeCallSession.safeIntegrationAssignments,
+                requiredSyncTagId = requiredSyncTagId
+            )
+        }
+
+        val finalProjectId = latestAssignment.projectId
+        val finalTagIds = latestAssignment.safeTagIds
+        val finalBillable = latestAssignment.billable
+        val finalIntegrationAssignments = latestAssignment.safeIntegrationAssignments
+
         val finalStartTime = refreshedStopped?.startTime ?: stopped?.startTime
         val finalEndTime = refreshedStopped?.endTime ?: stopped?.endTime ?: finalStartTime
         val finalDisplayName = callLog?.displayName ?: resolveDisplayNameForNumber(finalNumber)
@@ -430,17 +478,17 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         Log.d(
             TAG,
-            "Final merged assignment: projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
+            "Final merged assignment: projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable, integrationAssignments=${finalIntegrationAssignments.size}"
         )
 
         if (!localOnlySession && refreshedStopped != null && finalStartTime != null && finalEndTime != null) {
             Log.d(
                 TAG,
-                "Updating stopped call entry: id=${refreshedStopped.id}, description=$finalDescription, projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable"
+                "Updating stopped call entry: id=${refreshedStopped.id}, description=$finalDescription, projectId=$finalProjectId, tagIds=$finalTagIds, billable=$finalBillable, integrationAssignments=${finalIntegrationAssignments.size}"
             )
 
             try {
-                timesmithRepository.updateTimeEntry(
+                val updatedEntry = timesmithRepository.updateTimeEntry(
                     id = refreshedStopped.id,
                     request = UpdateTimesmithTimeEntryRequest(
                         description = finalDescription,
@@ -452,12 +500,19 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     )
                 )
 
+                linkIntegrationsBestEffort(
+                    entryId = updatedEntry.id,
+                    assignments = finalIntegrationAssignments,
+                    context = "after stopped call entry update"
+                )
+
                 matcher.saveMappingForContext(
                     normalizedNumber = finalNormalizedNumber,
                     contactLookupKey = finalContactLookupKey,
                     projectId = finalProjectId,
                     tagIds = finalTagIds,
-                    billable = finalBillable
+                    billable = finalBillable,
+                    integrationAssignments = finalIntegrationAssignments
                 )
 
                 Log.d(TAG, "Stopped call entry updated and mapping saved from merged state")
@@ -471,13 +526,24 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
 
             try {
+                val linkEntryId = refreshedStopped?.id ?: stopped?.id
+                if (!localOnlySession && !linkEntryId.isNullOrBlank()) {
+                    linkIntegrationsBestEffort(
+                        entryId = linkEntryId,
+                        assignments = finalIntegrationAssignments,
+                        context = "without final description update"
+                    )
+                }
+
                 matcher.saveMappingForContext(
                     normalizedNumber = finalNormalizedNumber,
                     contactLookupKey = finalContactLookupKey,
                     projectId = finalProjectId,
                     tagIds = finalTagIds,
-                    billable = finalBillable
+                    billable = finalBillable,
+                    integrationAssignments = finalIntegrationAssignments
                 )
+
                 Log.d(TAG, "Mapping saved from merged state without final description update")
             } catch (t: Throwable) {
                 Log.e(TAG, "Failed to save mapping without final description update", t)
@@ -498,7 +564,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 description = finalDescription,
                 projectId = finalProjectId,
                 tagIds = finalTagIds,
-                billable = finalBillable
+                billable = finalBillable,
+                integrationAssignments = finalIntegrationAssignments
             )
         }
 
@@ -657,15 +724,15 @@ class CallTimeTrackingCoordinator @Inject constructor(
     }
 
     private suspend fun restorePausedTimer(pausedTimer: PausedTimerSnapshot) {
-        val restoredTagIds = pausedTimer.tagIds.filter { it.isNotBlank() }
+        val restoredTagIds = pausedTimer.safeTagIds
 
         Log.d(
             TAG,
-            "Restoring previously paused remote timer: description=${pausedTimer.description}, projectId=${pausedTimer.projectId}, tagIds=$restoredTagIds, billable=${pausedTimer.billable}"
+            "Restoring previously paused remote timer: description=${pausedTimer.description}, projectId=${pausedTimer.projectId}, tagIds=$restoredTagIds, billable=${pausedTimer.billable}, integrationAssignments=${pausedTimer.safeIntegrationAssignments.size}"
         )
 
         try {
-            timesmithRepository.startTimer(
+            val restored = timesmithRepository.startTimer(
                 StartTimesmithTimerRequest(
                     description = pausedTimer.description,
                     billable = pausedTimer.billable,
@@ -673,6 +740,13 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     tagIds = restoredTagIds
                 )
             )
+
+            linkIntegrationsBestEffort(
+                entryId = restored.id,
+                assignments = pausedTimer.safeIntegrationAssignments,
+                context = "after paused timer restore"
+            )
+
             Log.d(TAG, "Previously paused remote timer restored")
         } catch (t: Throwable) {
             Log.e(TAG, "Failed to restore previously paused remote timer", t)
@@ -723,24 +797,9 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
     }
 
-    private suspend fun resolveAutomaticAssignment(
-        resolvedMapping: PhoneNumberMapping?
-    ): CallAssignmentProfile {
-        val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
-
-        return CallAssignmentProfile(
-            projectId = resolvedMapping?.projectId ?: settings.getDefaultProject(),
-            tagIds = ensureRequiredSyncTagId(
-                tagIds = resolvedMapping?.tagIds ?: settings.getDefaultTags(),
-                requiredSyncTagId = requiredSyncTagId
-            ),
-            billable = resolvedMapping?.billable ?: settings.isDefaultBillable()
-        )
-    }
-
     private fun saveLocalOnlyActiveSession(
         event: CallMonitorEvent.CallStarted,
-        assignment: CallAssignmentProfile,
+        assignment: ResolvedCallAssignment,
         contactLookupKey: String?
     ) {
         val localOnlySessionId = buildLocalOnlySessionId(
@@ -757,14 +816,75 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 billable = assignment.billable,
                 number = event.number,
                 contactLookupKey = contactLookupKey,
-                shouldRestorePausedTimer = false
+                shouldRestorePausedTimer = false,
+                integrationAssignments = assignment.safeIntegrationAssignments
             )
         )
 
         Log.d(
             TAG,
-            "Local-only active call session saved: entryId=$localOnlySessionId, projectId=${assignment.projectId}, tagIds=${assignment.safeTagIds}, billable=${assignment.billable}"
+            "Local-only active call session saved: entryId=$localOnlySessionId, projectId=${assignment.projectId}, tagIds=${assignment.safeTagIds}, billable=${assignment.billable}, integrationAssignments=${assignment.safeIntegrationAssignments.size}"
         )
+    }
+
+    private suspend fun syncLatestMappingForCallStartBestEffort(
+        number: String?
+    ) {
+        if (number.isNullOrBlank()) return
+
+        val completedBeforeStart = withTimeoutOrNull(CALL_START_MAPPING_SYNC_TIMEOUT_MS) {
+            callAssignmentSyncer.syncLatestMappingForNumber(
+                number = number,
+                forceRefresh = true
+            )
+        }
+
+        if (completedBeforeStart == null) {
+            Log.w(
+                TAG,
+                "Latest Timesmith mapping sync did not finish before call start timeout. " +
+                        "Starting call with cached mapping and continuing sync in background."
+            )
+
+            scope.launch {
+                runCatching {
+                    callAssignmentSyncer.syncLatestMappingForNumber(
+                        number = number,
+                        forceRefresh = true
+                    )
+                }.onFailure { throwable ->
+                    Log.w(TAG, "Background latest mapping sync after call start failed", throwable)
+                }
+            }
+        } else {
+            Log.d(TAG, "Latest Timesmith mapping sync before call start completed: updated=$completedBeforeStart")
+        }
+    }
+
+    private suspend fun syncLatestMappingBeforeFinalUpdateBestEffort(
+        number: String?
+    ) {
+        if (number.isNullOrBlank()) return
+
+        val completedBeforeFinalUpdate = withTimeoutOrNull(CALL_END_MAPPING_SYNC_TIMEOUT_MS) {
+            callAssignmentSyncer.syncLatestMappingForNumber(
+                number = number,
+                forceRefresh = true
+            )
+        }
+
+        if (completedBeforeFinalUpdate == null) {
+            Log.w(
+                TAG,
+                "Latest Timesmith mapping sync did not finish before final call update. " +
+                        "Using the best cached mapping available."
+            )
+        } else {
+            Log.d(
+                TAG,
+                "Latest Timesmith mapping sync before final call update completed: updated=$completedBeforeFinalUpdate"
+            )
+        }
     }
 
     private suspend fun getRequiredSyncTagIdForAutomaticCall(): String? {
@@ -787,7 +907,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
         description: String,
         projectId: String?,
         tagIds: List<String>,
-        billable: Boolean
+        billable: Boolean,
+        integrationAssignments: List<TimeEntryIntegrationAssignment>
     ) {
         val safeCallLog = callLog
         if (safeCallLog == null) {
@@ -803,12 +924,23 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
 
         val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
-        val resolvedProjectId = resolvedMapping?.projectId ?: projectId
-        val resolvedTagIds = ensureRequiredSyncTagId(
+
+        val selectedAssignment = assignmentResolver.resolveForSelectedAssignment(
+            projectId = resolvedMapping?.projectId ?: projectId,
             tagIds = resolvedMapping?.tagIds ?: tagIds,
+            billable = resolvedMapping?.billable ?: billable,
+            explicitIntegrationAssignments = if (resolvedMapping != null) {
+                resolvedMapping.integrationAssignments
+            } else {
+                integrationAssignments
+            },
             requiredSyncTagId = requiredSyncTagId
         )
-        val resolvedBillable = resolvedMapping?.billable ?: billable
+
+        val resolvedProjectId = selectedAssignment.projectId
+        val resolvedTagIds = selectedAssignment.safeTagIds
+        val resolvedBillable = selectedAssignment.billable
+        val resolvedIntegrationAssignments = selectedAssignment.safeIntegrationAssignments
 
         val result = callExportRepository.exportCalls(
             calls = listOf(
@@ -824,18 +956,22 @@ class CallTimeTrackingCoordinator @Inject constructor(
             projectId = resolvedProjectId,
             tagIds = resolvedTagIds,
             description = description,
-            billable = resolvedBillable
+            billable = resolvedBillable,
+            integrationAssignments = resolvedIntegrationAssignments
         )
 
         when {
             result.exportedCallLogIds.isNotEmpty() -> {
-                Log.d(TAG, "Automatic fallback call was exported immediately after call end")
+                Log.d(
+                    TAG,
+                    "Automatic fallback call was exported immediately after call end. integrationAssignments=${resolvedIntegrationAssignments.size}. Link support will be handled by export repository."
+                )
             }
 
             result.queuedCallLogIds.isNotEmpty() -> {
                 Log.d(
                     TAG,
-                    "Automatic fallback call was queued for later export after reconnect with resolvedProjectId=$resolvedProjectId, resolvedTagIds=$resolvedTagIds, resolvedBillable=$resolvedBillable"
+                    "Automatic fallback call was queued for later export after reconnect with resolvedProjectId=$resolvedProjectId, resolvedTagIds=$resolvedTagIds, resolvedBillable=$resolvedBillable, integrationAssignments=${resolvedIntegrationAssignments.size}"
                 )
             }
 
@@ -852,6 +988,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 val code = throwable.code()
                 code == 408 || code == 409 || code == 429 || code >= 500
             }
+
             else -> false
         }
     }
@@ -984,8 +1121,44 @@ class CallTimeTrackingCoordinator @Inject constructor(
         Log.d(TAG, "Marked automatic call as exported: callLogId=$callLogId, timeEntryId=$timeEntryId")
     }
 
+    private suspend fun linkIntegrationsBestEffort(
+        entryId: String?,
+        assignments: List<TimeEntryIntegrationAssignment>,
+        context: String
+    ) {
+        val safeEntryId = entryId?.trim().orEmpty()
+        if (safeEntryId.isBlank()) return
+
+        val cleanedAssignments = assignments
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+
+        if (cleanedAssignments.isEmpty()) {
+            Log.d(TAG, "No integration assignments to link $context")
+            return
+        }
+
+        val result = integrationLinker.upsertLinks(
+            timeEntryId = safeEntryId,
+            assignments = cleanedAssignments
+        )
+
+        if (result.hasFailures) {
+            Log.w(
+                TAG,
+                "Some integration links failed $context: entryId=$safeEntryId, linked=${result.linkedCount}, failed=${result.failedAssignments.size}"
+            )
+        } else {
+            Log.d(
+                TAG,
+                "Integration links updated $context: entryId=$safeEntryId, linked=${result.linkedCount}"
+            )
+        }
+    }
+
     private fun entrySummary(entry: TimesmithTimeEntry?): String {
         if (entry == null) return "null"
+
         return "id=${entry.id}, description=${entry.description}, projectId=${entry.projectId}, tagIds=${entry.safeTagIds}, billable=${entry.billable}, startTime=${entry.startTime}, endTime=${entry.endTime}, duration=${entry.duration}"
     }
 
@@ -1032,6 +1205,8 @@ class CallTimeTrackingCoordinator @Inject constructor(
         private const val CALL_LOG_START_TOLERANCE_MILLIS = 15_000L
         private const val CALL_LOG_DURATION_TOLERANCE_SECONDS = 15L
         private const val PERFECT_CALL_LOG_MATCH_SCORE = 0L
+        private const val CALL_START_MAPPING_SYNC_TIMEOUT_MS = 1_500L
+        private const val CALL_END_MAPPING_SYNC_TIMEOUT_MS = 2_500L
         private const val LOCAL_ONLY_SESSION_PREFIX = "local-only:"
         private const val SYNTHETIC_CALL_LOG_ID_PREFIX = "synthetic-call-log:"
         private const val TAG = "CallTimeTracking"

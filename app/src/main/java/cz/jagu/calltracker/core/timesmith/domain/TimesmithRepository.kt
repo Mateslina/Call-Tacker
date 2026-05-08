@@ -1,10 +1,17 @@
 package cz.jagu.calltracker.core.timesmith.domain
 
+import cz.jagu.calltracker.core.timesmith.model.DeleteTimeEntryLinkResponse
 import cz.jagu.calltracker.core.timesmith.model.StartTimesmithTimerRequest
+import cz.jagu.calltracker.core.timesmith.model.TimeEntryLinkRequest
+import cz.jagu.calltracker.core.timesmith.model.TimesmithIntegrationAdapter
 import cz.jagu.calltracker.core.timesmith.model.TimesmithProject
+import cz.jagu.calltracker.core.timesmith.model.TimesmithRemoteActivity
+import cz.jagu.calltracker.core.timesmith.model.TimesmithRemoteIssue
+import cz.jagu.calltracker.core.timesmith.model.TimesmithRemoteProject
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTag
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntriesResponse
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntry
+import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntryLink
 import cz.jagu.calltracker.core.timesmith.model.TimesmithUser
 import cz.jagu.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import kotlinx.coroutines.flow.Flow
@@ -90,4 +97,37 @@ interface TimesmithRepository {
     suspend fun deleteTimeEntry(
         id: String
     )
+
+    suspend fun refreshIntegrations(
+        force: Boolean = false
+    )
+
+    suspend fun getIntegrations(): List<TimesmithIntegrationAdapter>
+
+    suspend fun getCachedIntegrations(): List<TimesmithIntegrationAdapter>
+
+    suspend fun getIntegrationProjects(
+        instanceId: String
+    ): List<TimesmithRemoteProject>
+
+    suspend fun getIntegrationActivities(
+        instanceId: String
+    ): List<TimesmithRemoteActivity>
+
+    suspend fun searchIntegrationIssues(
+        instanceId: String,
+        query: String? = null,
+        projectId: String? = null
+    ): List<TimesmithRemoteIssue>
+
+    suspend fun upsertTimeEntryLink(
+        timeEntryId: String,
+        instanceId: String,
+        request: TimeEntryLinkRequest
+    ): TimesmithTimeEntryLink
+
+    suspend fun deleteTimeEntryLink(
+        timeEntryId: String,
+        instanceId: String
+    ): DeleteTimeEntryLinkResponse
 }

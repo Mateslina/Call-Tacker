@@ -58,8 +58,10 @@ data class CreateTimesmithTagRequest(
 data class TimesmithTimeEntryTag(
     @SerializedName("timeEntryId")
     val timeEntryId: String? = null,
+
     @SerializedName("tagId")
     val tagId: String,
+
     @SerializedName("tag")
     val tag: TimesmithTag? = null
 )
@@ -73,12 +75,19 @@ data class TimesmithTimeEntry(
     val duration: Long?,
     val projectId: String? = null,
     val tagIds: List<String>? = null,
+
     @SerializedName("timeEntryTags")
-    val timeEntryTags: List<TimesmithTimeEntryTag>? = null
+    val timeEntryTags: List<TimesmithTimeEntryTag>? = null,
+
+    @SerializedName("links")
+    val links: List<TimesmithTimeEntryLink> = emptyList()
 ) {
     val safeTagIds: List<String>
         get() {
-            val directTagIds = tagIds.orEmpty().filter { it.isNotBlank() }
+            val directTagIds = tagIds
+                .orEmpty()
+                .filter { it.isNotBlank() }
+
             if (directTagIds.isNotEmpty()) {
                 return directTagIds.distinct()
             }

@@ -209,12 +209,20 @@ class TimesmithAuthViewModel @Inject constructor(
             val projectsJob = async {
                 repository.refreshProjects(force = force)
             }
+
             val tagsJob = async {
                 repository.refreshTags(force = force)
             }
 
+            val integrationsJob = async {
+                runCatching {
+                    repository.refreshIntegrations(force = force)
+                }
+            }
+
             projectsJob.await()
             tagsJob.await()
+            integrationsJob.await()
 
             runCatching {
                 repository.refreshTrackedTimeEntries(force = force)

@@ -10,7 +10,8 @@ class TimesmithCachePolicy @Inject constructor() {
         CACHE_KEY_PROJECTS to 15 * 60 * 1000L,
         CACHE_KEY_TAGS to 15 * 60 * 1000L,
         CACHE_KEY_WORKSPACES to 60 * 60 * 1000L,
-        CACHE_KEY_ENTRIES to 5 * 60 * 1000L
+        CACHE_KEY_ENTRIES to 5 * 60 * 1000L,
+        CACHE_KEY_INTEGRATIONS to 15 * 60 * 1000L
     )
 
     fun isValid(
@@ -28,5 +29,6 @@ class TimesmithCachePolicy @Inject constructor() {
         const val CACHE_KEY_TAGS = "tags"
         const val CACHE_KEY_WORKSPACES = "workspaces"
         const val CACHE_KEY_ENTRIES = "entries"
+        const val CACHE_KEY_INTEGRATIONS = "integrations"
     }
 }

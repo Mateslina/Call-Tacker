@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import cz.jagu.calltracker.core.timesmith.local.PendingTimesmithExportDao
 import cz.jagu.calltracker.core.timesmith.local.TimesmithDatabase
+import cz.jagu.calltracker.core.timesmith.local.TimesmithIntegrationDao
 import cz.jagu.calltracker.core.timesmith.local.TimesmithMetadataDao
 import cz.jagu.calltracker.core.timesmith.local.TimesmithTimeEntryDao
 import dagger.Module
@@ -26,7 +27,8 @@ object TimesmithDatabaseModule {
             context,
             TimesmithDatabase::class.java,
             "timesmith_cache.db"
-        ).fallbackToDestructiveMigration()
+        )
+            .fallbackToDestructiveMigration()
             .build()
     }
 
@@ -49,5 +51,12 @@ object TimesmithDatabaseModule {
         database: TimesmithDatabase
     ): PendingTimesmithExportDao {
         return database.pendingExportDao()
+    }
+
+    @Provides
+    fun provideTimesmithIntegrationDao(
+        database: TimesmithDatabase
+    ): TimesmithIntegrationDao {
+        return database.integrationDao()
     }
 }

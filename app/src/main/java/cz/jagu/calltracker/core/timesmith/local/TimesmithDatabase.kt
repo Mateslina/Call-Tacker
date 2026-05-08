@@ -12,9 +12,14 @@ import androidx.room.TypeConverters
         TimesmithTimeEntryEntity::class,
         TimesmithTimeEntryTagCrossRefEntity::class,
         TimesmithCacheMetadataEntity::class,
-        PendingTimesmithExportEntity::class
+        PendingTimesmithExportEntity::class,
+        TimesmithIntegrationAdapterEntity::class,
+        TimesmithIntegrationInstanceEntity::class,
+        TimesmithIntegrationProjectMappingEntity::class,
+        TimesmithIntegrationTagMappingEntity::class,
+        TimesmithTimeEntryLinkEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 @TypeConverters(TimesmithTypeConverters::class)
@@ -22,4 +27,5 @@ abstract class TimesmithDatabase : RoomDatabase() {
     abstract fun metadataDao(): TimesmithMetadataDao
     abstract fun timeEntryDao(): TimesmithTimeEntryDao
     abstract fun pendingExportDao(): PendingTimesmithExportDao
+    abstract fun integrationDao(): TimesmithIntegrationDao
 }

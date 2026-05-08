@@ -12,12 +12,14 @@ import cz.jagu.calltracker.core.timesmith.model.TimesmithTag
 import cz.jagu.calltracker.features.recents.domain.model.CallLogEntry
 import cz.jagu.calltracker.features.settings.domain.TimeTrackingSettings
 import cz.jagu.calltracker.features.settings.domain.formatTimeEntryIdentity
+import cz.jagu.calltracker.features.timetracking.TimeEntryAssignmentResolver
 import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_COLOR
 import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.jagu.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.jagu.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.jagu.calltracker.features.timetracking.export.model.CallExportBatchResult
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
+import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 import dagger.hilt.android.lifecycle.HiltViewModel
 import java.net.URLDecoder
 import java.nio.charset.StandardCharsets
@@ -47,7 +49,8 @@ class TimesmithCallExportViewModel @Inject constructor(
     private val matcher: PhoneNumberProjectMatcher,
     private val settings: TimeTrackingSettings,
     private val exportedCallsStore: ExportedCallsStore,
-    private val networkMonitor: NetworkMonitor
+    private val networkMonitor: NetworkMonitor,
+    private val assignmentResolver: TimeEntryAssignmentResolver
 ) : ViewModel() {
 
     private val exportCalls: List<ExportCallItem> = parseExportCalls(savedStateHandle)
@@ -81,6 +84,10 @@ class TimesmithCallExportViewModel @Inject constructor(
                     requiresLogin = true
                 )
                 return@launch
+            }
+
+            runCatching {
+                timesmithRepository.refreshIntegrations(force = false)
             }
 
             val allCalls = exportCalls
@@ -184,7 +191,10 @@ class TimesmithCallExportViewModel @Inject constructor(
 
             val cachedResolvedProjectId = when {
                 initialProjectIdFromMapping != null &&
-                        cachedProjects.any { it.id == initialProjectIdFromMapping } -> initialProjectIdFromMapping
+                        cachedProjects.any { it.id == initialProjectIdFromMapping } -> {
+                    initialProjectIdFromMapping
+                }
+
                 else -> null
             }
 
@@ -224,6 +234,7 @@ class TimesmithCallExportViewModel @Inject constructor(
             runCatching {
                 timesmithRepository.refreshProjects(force = true)
                 timesmithRepository.refreshTags(force = true)
+                timesmithRepository.refreshIntegrations(force = true)
 
                 val refreshedProjects = timesmithRepository.getCachedProjects()
                 val refreshedTags = timesmithRepository.getCachedTags()
@@ -254,14 +265,15 @@ class TimesmithCallExportViewModel @Inject constructor(
                         selectedProjectId = keptProjectId,
                         selectedTagIds = keptTagIds,
                         requiredTagId = refreshedRequiredTag?.id,
-                        savedMessage = "Projects and tags refreshed"
+                        savedMessage = "Projects, tags and integrations refreshed"
                     )
                 }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
                         isRefreshingMetadata = false,
-                        errorMessage = throwable.message ?: "Failed to refresh projects and tags."
+                        errorMessage = throwable.message
+                            ?: "Failed to refresh projects, tags and integrations."
                     )
                 }
             }
@@ -391,6 +403,23 @@ class TimesmithCallExportViewModel @Inject constructor(
                 availableTags = ensureTagListed(_uiState.value.availableTags, requiredTag)
             )
 
+            val explicitIntegrationAssignments = state.number
+                .takeIf { it.isNotBlank() }
+                ?.let { number ->
+                    runCatching {
+                        matcher.resolveForNumber(number)?.integrationAssignments.orEmpty()
+                    }.getOrDefault(emptyList())
+                }
+                .orEmpty()
+
+            val selectedAssignment = assignmentResolver.resolveForSelectedAssignment(
+                projectId = state.selectedProjectId,
+                tagIds = exportTagIds,
+                billable = state.billable,
+                explicitIntegrationAssignments = explicitIntegrationAssignments,
+                requiredSyncTagId = requiredTag.id
+            )
+
             val domainCalls = callsToExport.map { call ->
                 call.toDomainCallLogEntry()
             }
@@ -398,10 +427,11 @@ class TimesmithCallExportViewModel @Inject constructor(
             val result = try {
                 callExportRepository.exportCalls(
                     calls = domainCalls,
-                    projectId = state.selectedProjectId,
-                    tagIds = exportTagIds,
+                    projectId = selectedAssignment.projectId,
+                    tagIds = selectedAssignment.safeTagIds,
                     description = state.description,
-                    billable = state.billable
+                    billable = selectedAssignment.billable,
+                    integrationAssignments = selectedAssignment.safeIntegrationAssignments
                 )
             } catch (throwable: Exception) {
                 _uiState.value = _uiState.value.copy(
@@ -415,7 +445,8 @@ class TimesmithCallExportViewModel @Inject constructor(
                 state = state,
                 callsToExport = callsToExport,
                 result = result,
-                persistentTagIds = persistentTagIds
+                persistentTagIds = persistentTagIds,
+                integrationAssignments = selectedAssignment.safeIntegrationAssignments
             )
         }
     }
@@ -424,7 +455,8 @@ class TimesmithCallExportViewModel @Inject constructor(
         state: TimesmithCallExportUiState,
         callsToExport: List<ExportCallItem>,
         result: CallExportBatchResult,
-        persistentTagIds: List<String>
+        persistentTagIds: List<String>,
+        integrationAssignments: List<TimeEntryIntegrationAssignment>
     ) {
         if (result.exportedCallLogIds.isNotEmpty()) {
             val exportedMap = LinkedHashMap<String, String>()
@@ -451,7 +483,8 @@ class TimesmithCallExportViewModel @Inject constructor(
                         number = number,
                         projectId = state.selectedProjectId,
                         tagIds = persistentTagIds,
-                        billable = state.billable
+                        billable = state.billable,
+                        integrationAssignments = integrationAssignments
                     )
                 }
         }

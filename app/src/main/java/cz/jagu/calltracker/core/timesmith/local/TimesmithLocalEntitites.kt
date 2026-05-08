@@ -122,6 +122,8 @@ data class PendingTimesmithExportEntity(
     val projectId: String?,
     val tagIdsJson: String,
     val billable: Boolean,
+    val integrationAssignmentsJson: String,
+    val createdTimeEntryId: String?,
     val createdAtEpochMillis: Long,
     val status: PendingTimesmithExportStatus,
     val retryCount: Int,
@@ -131,6 +133,7 @@ data class PendingTimesmithExportEntity(
 enum class PendingTimesmithExportStatus {
     PENDING,
     PROCESSING,
+    PENDING_LINK,
     FAILED
 }
 

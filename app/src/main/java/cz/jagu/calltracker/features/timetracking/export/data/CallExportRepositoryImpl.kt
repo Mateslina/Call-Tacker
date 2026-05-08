@@ -9,12 +9,15 @@ import cz.jagu.calltracker.core.timesmith.local.TimesmithPendingExportJson
 import cz.jagu.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import cz.jagu.calltracker.features.recents.domain.model.CallLogEntry
 import cz.jagu.calltracker.features.timetracking.CallAssignmentSyncer
+import cz.jagu.calltracker.features.timetracking.TimeEntryAssignmentResolver
 import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_COLOR
 import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NAME
 import cz.jagu.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.jagu.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.jagu.calltracker.features.timetracking.export.model.CallExportBatchResult
+import cz.jagu.calltracker.features.timetracking.integration.TimesmithTimeEntryIntegrationLinker
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
+import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 import java.io.IOException
 import java.time.Instant
 import javax.inject.Inject
@@ -29,7 +32,9 @@ class CallExportRepositoryImpl @Inject constructor(
     private val pendingExportJson: TimesmithPendingExportJson,
     private val exportedCallsStore: ExportedCallsStore,
     private val matcher: PhoneNumberProjectMatcher,
-    private val callAssignmentSyncer: CallAssignmentSyncer
+    private val callAssignmentSyncer: CallAssignmentSyncer,
+    private val assignmentResolver: TimeEntryAssignmentResolver,
+    private val integrationLinker: TimesmithTimeEntryIntegrationLinker
 ) : CallExportRepository {
 
     override suspend fun exportCalls(
@@ -37,13 +42,20 @@ class CallExportRepositoryImpl @Inject constructor(
         projectId: String?,
         tagIds: List<String>,
         description: String?,
-        billable: Boolean
+        billable: Boolean,
+        integrationAssignments: List<TimeEntryIntegrationAssignment>
     ): CallExportBatchResult {
         if (calls.isEmpty()) {
             return CallExportBatchResult()
         }
 
         val normalizedTagIds = prepareTagIdsForExport(tagIds)
+        val resolvedAssignment = assignmentResolver.resolveForSelectedAssignment(
+            projectId = projectId,
+            tagIds = normalizedTagIds,
+            billable = billable,
+            explicitIntegrationAssignments = integrationAssignments
+        )
 
         val exportedCallLogIds = linkedSetOf<String>()
         val queuedCallLogIds = linkedSetOf<String>()
@@ -52,22 +64,49 @@ class CallExportRepositoryImpl @Inject constructor(
 
         calls.forEach { call ->
             val request = call.toCreateRequest(
-                projectId = projectId,
-                tagIds = normalizedTagIds,
+                projectId = resolvedAssignment.projectId,
+                tagIds = resolvedAssignment.safeTagIds,
                 description = description,
-                billable = billable
+                billable = resolvedAssignment.billable
             )
 
             try {
                 val created = timesmithRepository.createTimeEntry(request)
 
-                exportedCallLogIds += call.id
-                exportedEntryIdsByCallLogId[call.id] = created.id
+                val linkResult = linkIntegrationsForExport(
+                    timeEntryId = created.id,
+                    assignments = resolvedAssignment.safeIntegrationAssignments,
+                    context = "manual export callLogId=${call.id}"
+                )
+
+                if (linkResult.hasFailures) {
+                    val queued = enqueueCallExport(
+                        call = call,
+                        request = request,
+                        integrationAssignments = linkResult.failedAssignments,
+                        createdTimeEntryId = created.id,
+                        status = PendingTimesmithExportStatus.PENDING_LINK,
+                        lastErrorMessage = "Time entry created, integration link pending."
+                    )
+
+                    if (queued) {
+                        queuedCallLogIds += call.id
+                    } else {
+                        failedCallLogIds += call.id
+                    }
+                } else {
+                    exportedCallLogIds += call.id
+                    exportedEntryIdsByCallLogId[call.id] = created.id
+                }
             } catch (throwable: Exception) {
                 if (shouldQueue(throwable)) {
                     val queued = enqueueCallExport(
                         call = call,
-                        request = request
+                        request = request,
+                        integrationAssignments = resolvedAssignment.safeIntegrationAssignments,
+                        createdTimeEntryId = null,
+                        status = PendingTimesmithExportStatus.PENDING,
+                        lastErrorMessage = throwable.message?.take(MAX_ERROR_LENGTH)
                     )
 
                     if (queued) {
@@ -121,6 +160,8 @@ class CallExportRepositoryImpl @Inject constructor(
             )
 
             val storedTagIds = pendingExportJson.decodeTagIds(item.tagIdsJson)
+            val storedIntegrationAssignments =
+                pendingExportJson.decodeIntegrationAssignments(item.integrationAssignmentsJson)
 
             val resolvedMapping = try {
                 matcher.resolveForNumber(item.number)
@@ -133,30 +174,67 @@ class CallExportRepositoryImpl @Inject constructor(
                 null
             }
 
-            val effectiveProjectId = resolvedMapping?.projectId ?: item.projectId
-            val effectiveBillable = resolvedMapping?.billable ?: item.billable
-            val effectiveTagIds = prepareTagIdsForExport(
-                resolvedMapping?.tagIds ?: storedTagIds
+            val requiredSyncTagId = cachedRequiredSyncTagIdOrNull()
+
+            val selectedAssignment = assignmentResolver.resolveForSelectedAssignment(
+                projectId = resolvedMapping?.projectId ?: item.projectId,
+                tagIds = resolvedMapping?.tagIds ?: storedTagIds,
+                billable = resolvedMapping?.billable ?: item.billable,
+                explicitIntegrationAssignments = if (resolvedMapping != null) {
+                    resolvedMapping.integrationAssignments
+                } else {
+                    storedIntegrationAssignments
+                },
+                requiredSyncTagId = requiredSyncTagId
             )
 
             val request = UpdateTimesmithTimeEntryRequest(
                 description = item.description,
-                billable = effectiveBillable,
+                billable = selectedAssignment.billable,
                 startTime = item.startTime,
                 endTime = item.endTime,
-                projectId = effectiveProjectId,
-                tagIds = effectiveTagIds
+                projectId = selectedAssignment.projectId,
+                tagIds = selectedAssignment.safeTagIds
             )
 
             try {
-                val created = timesmithRepository.createTimeEntry(request)
+                val createdTimeEntryId = item.createdTimeEntryId
+                    ?.takeIf { it.isNotBlank() }
+                    ?: timesmithRepository.createTimeEntry(request).id
+
+                val linkResult = linkIntegrationsForExport(
+                    timeEntryId = createdTimeEntryId,
+                    assignments = selectedAssignment.safeIntegrationAssignments,
+                    context = "pending export callLogId=${item.callLogId}"
+                )
+
+                if (linkResult.hasFailures) {
+                    val nextRetryCount = item.retryCount + 1
+                    pendingExportDao.updateLinkPendingState(
+                        id = item.id,
+                        status = PendingTimesmithExportStatus.PENDING_LINK,
+                        createdTimeEntryId = createdTimeEntryId,
+                        integrationAssignmentsJson = pendingExportJson.encodeIntegrationAssignments(
+                            linkResult.failedAssignments
+                        ),
+                        retryCount = nextRetryCount,
+                        lastErrorMessage = "Integration link pending."
+                    )
+
+                    Log.w(
+                        TAG,
+                        "Pending export created time entry but integration link is still pending: callLogId=${item.callLogId}, timeEntryId=$createdTimeEntryId, failedLinks=${linkResult.failedAssignments.size}"
+                    )
+                    return@forEach
+                }
+
                 pendingExportDao.deleteById(item.id)
-                exportedCallsStore.markExported(item.callLogId, created.id)
+                exportedCallsStore.markExported(item.callLogId, createdTimeEntryId)
                 successCount++
 
                 Log.d(
                     TAG,
-                    "Pending export processed with resolved mapping: callLogId=${item.callLogId}, projectId=$effectiveProjectId, tagIds=$effectiveTagIds, billable=$effectiveBillable"
+                    "Pending export processed with resolved mapping: callLogId=${item.callLogId}, projectId=${selectedAssignment.projectId}, tagIds=${selectedAssignment.safeTagIds}, billable=${selectedAssignment.billable}, integrationAssignments=${selectedAssignment.safeIntegrationAssignments.size}"
                 )
             } catch (throwable: Exception) {
                 val nextRetryCount = item.retryCount + 1
@@ -233,7 +311,11 @@ class CallExportRepositoryImpl @Inject constructor(
 
     private suspend fun enqueueCallExport(
         call: CallLogEntry,
-        request: UpdateTimesmithTimeEntryRequest
+        request: UpdateTimesmithTimeEntryRequest,
+        integrationAssignments: List<TimeEntryIntegrationAssignment>,
+        createdTimeEntryId: String?,
+        status: PendingTimesmithExportStatus,
+        lastErrorMessage: String?
     ): Boolean {
         val dedupeKey = buildDedupeKey(call)
 
@@ -255,14 +337,52 @@ class CallExportRepositoryImpl @Inject constructor(
             projectId = request.projectId,
             tagIdsJson = pendingExportJson.encodeTagIds(request.tagIds),
             billable = request.billable,
+            integrationAssignmentsJson = pendingExportJson.encodeIntegrationAssignments(
+                integrationAssignments
+            ),
+            createdTimeEntryId = createdTimeEntryId,
             createdAtEpochMillis = System.currentTimeMillis(),
-            status = PendingTimesmithExportStatus.PENDING,
+            status = status,
             retryCount = 0,
-            lastErrorMessage = null
+            lastErrorMessage = lastErrorMessage?.take(MAX_ERROR_LENGTH)
         )
 
         val insertedId = pendingExportDao.insert(entity)
         return insertedId != -1L
+    }
+
+    private suspend fun linkIntegrationsForExport(
+        timeEntryId: String,
+        assignments: List<TimeEntryIntegrationAssignment>,
+        context: String
+    ): TimesmithTimeEntryIntegrationLinker.LinkResult {
+        val cleanedAssignments = assignments
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+
+        if (cleanedAssignments.isEmpty()) {
+            return TimesmithTimeEntryIntegrationLinker.LinkResult(
+                linkedCount = 0,
+                failedAssignments = emptyList()
+            )
+        }
+
+        return integrationLinker.upsertLinks(
+            timeEntryId = timeEntryId,
+            assignments = cleanedAssignments
+        ).also { result ->
+            if (result.hasFailures) {
+                Log.w(
+                    TAG,
+                    "Integration links failed for $context: timeEntryId=$timeEntryId, linked=${result.linkedCount}, failed=${result.failedAssignments.size}"
+                )
+            } else {
+                Log.d(
+                    TAG,
+                    "Integration links completed for $context: timeEntryId=$timeEntryId, linked=${result.linkedCount}"
+                )
+            }
+        }
     }
 
     private fun buildDedupeKey(call: CallLogEntry): String {
@@ -281,6 +401,7 @@ class CallExportRepositoryImpl @Inject constructor(
                 val code = throwable.code()
                 code == 408 || code == 429 || code >= 500
             }
+
             else -> false
         }
     }

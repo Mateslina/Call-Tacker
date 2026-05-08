@@ -3,22 +3,27 @@ package cz.jagu.calltracker.features.timetracking
 import cz.jagu.calltracker.features.timetracking.data.CallTimeTrackingStore
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberNormalizer
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
+import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class CallTimeEntryMappingUpdater @Inject constructor(
     private val store: CallTimeTrackingStore,
-    private val matcher: PhoneNumberProjectMatcher
+    private val matcher: PhoneNumberProjectMatcher,
+    private val assignmentResolver: TimeEntryAssignmentResolver
 ) {
 
-    fun updateDefaultsFromEditedCallEntry(
+    suspend fun updateDefaultsFromEditedCallEntry(
         entryId: String,
         projectId: String?,
         tagIds: List<String>,
-        billable: Boolean
+        billable: Boolean,
+        explicitIntegrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
     ) {
-        val cleanedTagIds = tagIds.filter { it.isNotBlank() }.distinct()
+        val cleanedTagIds = tagIds
+            .filter { it.isNotBlank() }
+            .distinct()
 
         val completedContext = store.getCallEntryContext(entryId)
         val activeSession = store.getActiveCallSession()
@@ -27,13 +32,27 @@ class CallTimeEntryMappingUpdater @Inject constructor(
         val number = completedContext?.number ?: activeSession?.number
         val contactLookupKey = completedContext?.contactLookupKey ?: activeSession?.contactLookupKey
 
+        val existingIntegrationAssignments = when {
+            explicitIntegrationAssignments.isNotEmpty() -> explicitIntegrationAssignments
+            activeSession != null -> activeSession.safeIntegrationAssignments
+            else -> emptyList()
+        }
+
+        val resolvedAssignment = assignmentResolver.resolveForSelectedAssignment(
+            projectId = projectId,
+            tagIds = cleanedTagIds,
+            billable = billable,
+            explicitIntegrationAssignments = existingIntegrationAssignments
+        )
+
         if (number != null || contactLookupKey != null) {
             matcher.saveMappingForContext(
                 normalizedNumber = PhoneNumberNormalizer.normalize(number),
                 contactLookupKey = contactLookupKey,
-                projectId = projectId,
-                tagIds = cleanedTagIds,
-                billable = billable
+                projectId = resolvedAssignment.projectId,
+                tagIds = resolvedAssignment.safeTagIds,
+                billable = resolvedAssignment.billable,
+                integrationAssignments = resolvedAssignment.safeIntegrationAssignments
             )
 
             store.saveLastCallContext(
@@ -46,9 +65,10 @@ class CallTimeEntryMappingUpdater @Inject constructor(
 
         if (activeSession != null) {
             store.updateActiveCallSessionAssignment(
-                projectId = projectId,
-                tagIds = cleanedTagIds,
-                billable = billable
+                projectId = resolvedAssignment.projectId,
+                tagIds = resolvedAssignment.safeTagIds,
+                billable = resolvedAssignment.billable,
+                integrationAssignments = resolvedAssignment.safeIntegrationAssignments
             )
         }
     }

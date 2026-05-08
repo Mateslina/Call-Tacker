@@ -2,33 +2,45 @@ package cz.jagu.calltracker.features.timetracking
 
 import android.util.Log
 import cz.jagu.calltracker.core.timesmith.domain.TimesmithRepository
+import cz.jagu.calltracker.core.timesmith.model.TimesmithIntegrationAdapter
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntry
 import cz.jagu.calltracker.features.recents.domain.model.CallLogEntry
 import cz.jagu.calltracker.features.recents.domain.usecase.GetRecentCalls
+import cz.jagu.calltracker.features.timetracking.integration.toIntegrationAssignment
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberNormalizer
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
+import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 import java.time.Instant
 import java.time.temporal.ChronoUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.collections.plusAssign
 import kotlin.math.abs
 import kotlinx.coroutines.flow.first
-import kotlin.collections.plusAssign
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 @Singleton
 class CallAssignmentSyncer @Inject constructor(
     private val timesmithRepository: TimesmithRepository,
     private val getRecentCalls: GetRecentCalls,
-    private val matcher: PhoneNumberProjectMatcher
+    private val matcher: PhoneNumberProjectMatcher,
+    private val assignmentResolver: TimeEntryAssignmentResolver
 ) {
 
+    private val syncMutex = Mutex()
+
+    /**
+     * Full backfill sync. This is intentionally no longer used in the critical call-start path.
+     * It updates one newest mapping per phone number, instead of repeatedly resolving every
+     * historical time entry and causing many integration metadata calls.
+     */
     suspend fun syncCallTrackerMappingsFromApi(
         forceRefresh: Boolean = true
-    ): Int {
-        if (!timesmithRepository.isLoggedIn()) return 0
+    ): Int = syncMutex.withLock {
+        if (!timesmithRepository.isLoggedIn()) return@withLock 0
 
-        timesmithRepository.refreshProjects(force = false)
-        timesmithRepository.refreshTags(force = true)
+        refreshBaseTimesmithCache(forceRefresh = forceRefresh)
         timesmithRepository.refreshTrackedTimeEntries(force = forceRefresh)
 
         val fromEpochMillis = Instant.now()
@@ -38,19 +50,13 @@ class CallAssignmentSyncer @Inject constructor(
         val localCalls = loadRecentLocalCalls(fromEpochMillis = fromEpochMillis)
         if (localCalls.isEmpty()) {
             Log.d(TAG, "syncCallTrackerMappingsFromApi: no recent local calls to match")
-            return 0
+            return@withLock 0
         }
 
-        val entries = timesmithRepository.observeTrackedTimeEntries()
-            .first()
-            .filter { entry ->
-                entry.id.isNotBlank() &&
-                        (parseEpochMillis(entry.startTime) ?: Long.MIN_VALUE) >= fromEpochMillis
-            }
-
+        val entries = loadCachedRecentEntries(fromEpochMillis = fromEpochMillis)
         if (entries.isEmpty()) {
             Log.d(TAG, "syncCallTrackerMappingsFromApi: no cached CallTracker entries to match")
-            return 0
+            return@withLock 0
         }
 
         val matchedPairs = matchEntriesToCalls(
@@ -58,21 +64,245 @@ class CallAssignmentSyncer @Inject constructor(
             entries = entries
         )
 
-        matchedPairs.forEach { pair ->
-            matcher.saveMapping(
-                number = pair.call.number,
-                projectId = pair.entry.projectId,
-                tagIds = pair.entry.safeTagIds,
-                billable = pair.entry.billable
+        if (matchedPairs.isEmpty()) {
+            Log.d(TAG, "syncCallTrackerMappingsFromApi: no matching call/time-entry pairs")
+            return@withLock 0
+        }
+
+        val latestPairsByNumber = matchedPairs
+            .mapNotNull { pair ->
+                val normalizedNumber = PhoneNumberNormalizer.normalize(pair.call.number)
+                    ?: return@mapNotNull null
+
+                normalizedNumber to pair
+            }
+            .groupBy(
+                keySelector = { it.first },
+                valueTransform = { it.second }
             )
+            .mapValues { (_, pairs) -> pairs.maxBy { it.call.dateMillis } }
+            .values
+
+        val integrations = runCatching {
+            timesmithRepository.getCachedIntegrations()
+        }.getOrDefault(emptyList())
+
+        var savedCount = 0
+
+        latestPairsByNumber.forEach { pair ->
+            if (syncMappingFromMatchedPair(
+                    pair = pair,
+                    integrations = integrations,
+                    logPrefix = "syncCallTrackerMappingsFromApi"
+                )
+            ) {
+                savedCount += 1
+            }
         }
 
         Log.d(
             TAG,
-            "syncCallTrackerMappingsFromApi: updated ${matchedPairs.size} phone assignment mappings from CallTracker entries"
+            "syncCallTrackerMappingsFromApi: updated $savedCount phone assignment mappings from CallTracker entries"
         )
 
-        return matchedPairs.size
+        savedCount
+    }
+
+    /**
+     * Fast targeted sync for one phone number. It is safe to call shortly before starting
+     * an automatic call timer because it only resolves the newest matching entry for the
+     * current number and at most one detailed time-entry response.
+     */
+    suspend fun syncLatestMappingForNumber(
+        number: String?,
+        forceRefresh: Boolean = true
+    ): Boolean = syncMutex.withLock {
+        if (!timesmithRepository.isLoggedIn()) return@withLock false
+
+        val normalizedNumber = PhoneNumberNormalizer.normalize(number)
+        if (normalizedNumber.isNullOrBlank()) return@withLock false
+
+        refreshBaseTimesmithCache(forceRefresh = forceRefresh)
+        timesmithRepository.refreshTrackedTimeEntries(force = forceRefresh)
+
+        val fromEpochMillis = Instant.now()
+            .minus(SYNC_WINDOW_DAYS, ChronoUnit.DAYS)
+            .toEpochMilli()
+
+        val localCalls = loadRecentLocalCalls(fromEpochMillis = fromEpochMillis)
+            .filter { call -> PhoneNumberNormalizer.normalize(call.number) == normalizedNumber }
+
+        if (localCalls.isEmpty()) {
+            Log.d(TAG, "syncLatestMappingForNumber: no local calls for number=$normalizedNumber")
+            return@withLock false
+        }
+
+        val entries = loadCachedRecentEntries(fromEpochMillis = fromEpochMillis)
+            .filter { entry ->
+                val remoteNumbers = extractNormalizedNumbers(entry)
+                remoteNumbers.isEmpty() || normalizedNumber in remoteNumbers
+            }
+
+        if (entries.isEmpty()) {
+            Log.d(TAG, "syncLatestMappingForNumber: no cached entries for number=$normalizedNumber")
+            return@withLock false
+        }
+
+        val latestPair = matchEntriesToCalls(
+            localCalls = localCalls,
+            entries = entries
+        ).maxByOrNull { it.call.dateMillis }
+
+        if (latestPair == null) {
+            Log.d(TAG, "syncLatestMappingForNumber: no matching pair for number=$normalizedNumber")
+            return@withLock false
+        }
+
+        val integrations = runCatching {
+            timesmithRepository.getCachedIntegrations()
+        }.getOrDefault(emptyList())
+
+        syncMappingFromMatchedPair(
+            pair = latestPair,
+            integrations = integrations,
+            logPrefix = "syncLatestMappingForNumber"
+        )
+    }
+
+    private suspend fun refreshBaseTimesmithCache(
+        forceRefresh: Boolean
+    ) {
+        runCatching {
+            timesmithRepository.refreshProjects(force = false)
+        }.onFailure { throwable ->
+            Log.w(TAG, "Could not refresh Timesmith projects while syncing mappings", throwable)
+        }
+
+        runCatching {
+            timesmithRepository.refreshTags(force = forceRefresh)
+        }.onFailure { throwable ->
+            Log.w(TAG, "Could not refresh Timesmith tags while syncing mappings", throwable)
+        }
+
+        runCatching {
+            timesmithRepository.refreshIntegrations(force = forceRefresh)
+        }.onFailure { throwable ->
+            Log.w(
+                TAG,
+                "Could not refresh integrations while syncing mappings, using cached integration mappings",
+                throwable
+            )
+        }
+    }
+
+    private suspend fun loadCachedRecentEntries(
+        fromEpochMillis: Long
+    ): List<TimesmithTimeEntry> {
+        return timesmithRepository.observeTrackedTimeEntries()
+            .first()
+            .filter { entry ->
+                entry.id.isNotBlank() &&
+                        (parseEpochMillis(entry.startTime) ?: Long.MIN_VALUE) >= fromEpochMillis
+            }
+    }
+
+    private suspend fun syncMappingFromMatchedPair(
+        pair: MatchedCallTimeEntry,
+        integrations: List<TimesmithIntegrationAdapter>,
+        logPrefix: String
+    ): Boolean {
+        val detailedEntry = loadDetailedEntryOrFallback(pair.entry)
+
+        val integrationAssignments = resolveIntegrationAssignmentsForEntry(
+            entry = detailedEntry,
+            integrations = integrations
+        )
+
+        val resolvedAssignment = assignmentResolver.resolveForSelectedAssignment(
+            projectId = detailedEntry.projectId,
+            tagIds = detailedEntry.safeTagIds,
+            billable = detailedEntry.billable,
+            explicitIntegrationAssignments = integrationAssignments
+        )
+
+        matcher.saveMapping(
+            number = pair.call.number,
+            projectId = resolvedAssignment.projectId,
+            tagIds = resolvedAssignment.safeTagIds,
+            billable = resolvedAssignment.billable,
+            integrationAssignments = resolvedAssignment.safeIntegrationAssignments
+        )
+
+        Log.d(
+            TAG,
+            "$logPrefix: saved mapping for callLogId=${pair.call.id}, timeEntryId=${detailedEntry.id}, " +
+                    "projectId=${resolvedAssignment.projectId}, tagIds=${resolvedAssignment.safeTagIds}, " +
+                    "integrationAssignments=${resolvedAssignment.safeIntegrationAssignments.size}"
+        )
+
+        return true
+    }
+
+    private suspend fun loadDetailedEntryOrFallback(
+        entry: TimesmithTimeEntry
+    ): TimesmithTimeEntry {
+        if (entry.links.orEmpty().isNotEmpty()) return entry
+
+        return runCatching {
+            timesmithRepository.getTimeEntry(entry.id)
+        }.onFailure { throwable ->
+            Log.w(
+                TAG,
+                "syncCallTrackerMappingsFromApi: failed to load detailed time entry id=${entry.id}, using cached entry",
+                throwable
+            )
+        }.getOrDefault(entry)
+    }
+
+    private suspend fun resolveIntegrationAssignmentsForEntry(
+        entry: TimesmithTimeEntry,
+        integrations: List<TimesmithIntegrationAdapter>
+    ): List<TimeEntryIntegrationAssignment> {
+        val assignmentsFromLinks = entry.links
+            .orEmpty()
+            .mapNotNull { link ->
+                val integrationId = findIntegrationIdForInstance(
+                    instanceId = link.instanceId,
+                    integrations = integrations
+                )
+
+                if (integrationId == null) {
+                    null
+                } else {
+                    link.toIntegrationAssignment(integrationId)
+                }
+            }
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+
+        if (assignmentsFromLinks.isNotEmpty()) {
+            return assignmentsFromLinks
+        }
+
+        return assignmentResolver.resolveForSelectedAssignment(
+            projectId = entry.projectId,
+            tagIds = entry.safeTagIds,
+            billable = entry.billable,
+            explicitIntegrationAssignments = emptyList()
+        ).safeIntegrationAssignments
+    }
+
+    private fun findIntegrationIdForInstance(
+        instanceId: String,
+        integrations: List<TimesmithIntegrationAdapter>
+    ): String? {
+        if (instanceId.isBlank()) return null
+
+        return integrations.firstOrNull { adapter ->
+            adapter.instances.any { instance ->
+                instance.instanceId == instanceId
+            }
+        }?.id
     }
 
     private suspend fun loadRecentLocalCalls(

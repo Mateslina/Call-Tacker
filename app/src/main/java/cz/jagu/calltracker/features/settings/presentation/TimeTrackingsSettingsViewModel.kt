@@ -105,9 +105,16 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             settings.setAutomaticCallSyncEnabled(automaticCallTrackingEnabled)
             settings.setTimeEntryTitleMode(timeEntryTitleMode)
 
+            val isLoggedIn = timesmithRepository.isLoggedIn()
+
+            if (isLoggedIn) {
+                runCatching {
+                    timesmithRepository.refreshIntegrations(force = false)
+                }
+            }
+
             val cachedProjects = timesmithRepository.getCachedProjects()
             val cachedTags = timesmithRepository.getCachedTags()
-            val isLoggedIn = timesmithRepository.isLoggedIn()
 
             _uiState.update {
                 it.copy(
@@ -156,6 +163,7 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             runCatching {
                 timesmithRepository.refreshProjects(force = true)
                 timesmithRepository.refreshTags(force = true)
+                timesmithRepository.refreshIntegrations(force = true)
 
                 val refreshedProjects = timesmithRepository.getCachedProjects()
                 val refreshedTags = timesmithRepository.getCachedTags()
@@ -177,14 +185,15 @@ class TimeTrackingSettingsViewModel @Inject constructor(
                         tags = refreshedTags,
                         selectedProjectId = keptProjectId,
                         selectedTagIds = keptTagIds,
-                        message = "Projects and tags refreshed"
+                        message = "Projects, tags and integrations refreshed"
                     )
                 }
             }.onFailure { throwable ->
                 _uiState.update {
                     it.copy(
                         isRefreshingMetadata = false,
-                        errorMessage = throwable.message ?: "Failed to refresh projects and tags."
+                        errorMessage = throwable.message
+                            ?: "Failed to refresh projects, tags and integrations."
                     )
                 }
             }
@@ -218,12 +227,14 @@ class TimeTrackingSettingsViewModel @Inject constructor(
     fun onAutomaticCallTrackingChanged(enabled: Boolean) {
         settings.setAutomaticCallTrackingEnabled(enabled)
         settings.setAutomaticCallSyncEnabled(enabled)
+
         _uiState.update {
             it.copy(
                 automaticCallTrackingEnabled = enabled,
                 automaticCallSyncEnabled = enabled
             )
         }
+
         callTrackingServiceController.refreshTrackingState()
     }
 
@@ -263,6 +274,7 @@ class TimeTrackingSettingsViewModel @Inject constructor(
             current = mode,
             hasReadContacts = _uiState.value.accessState.hasReadContacts
         )
+
         settings.setTimeEntryTitleMode(normalizedMode)
         _uiState.update { it.copy(timeEntryTitleMode = normalizedMode) }
     }

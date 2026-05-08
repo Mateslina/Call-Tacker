@@ -1,7 +1,11 @@
 package cz.jagu.calltracker.core.timesmith.api
 
+import com.google.gson.JsonElement
 import cz.jagu.calltracker.core.timesmith.model.CreateTimesmithTagRequest
+import cz.jagu.calltracker.core.timesmith.model.DeleteTimeEntryLinkResponse
 import cz.jagu.calltracker.core.timesmith.model.StartTimesmithTimerRequest
+import cz.jagu.calltracker.core.timesmith.model.TimeEntryLinkRequest
+import cz.jagu.calltracker.core.timesmith.model.TimesmithIntegrationAdapter
 import cz.jagu.calltracker.core.timesmith.model.TimesmithLoginRequest
 import cz.jagu.calltracker.core.timesmith.model.TimesmithLoginResponse
 import cz.jagu.calltracker.core.timesmith.model.TimesmithMeResponse
@@ -9,6 +13,7 @@ import cz.jagu.calltracker.core.timesmith.model.TimesmithProject
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTag
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntriesResponse
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntry
+import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntryLink
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTokenResponse
 import cz.jagu.calltracker.core.timesmith.model.UpdateTimesmithTimeEntryRequest
 import retrofit2.Response
@@ -85,4 +90,37 @@ interface TimesmithApiDescription {
     suspend fun deleteTimeEntry(
         @Path("id") id: String
     ): Response<Unit>
+
+    @GET("api/integrations")
+    suspend fun getIntegrations(): List<TimesmithIntegrationAdapter>
+
+    @GET("api/integrations/{id}/projects")
+    suspend fun getIntegrationProjects(
+        @Path("id") instanceId: String
+    ): JsonElement
+
+    @GET("api/integrations/{id}/activities")
+    suspend fun getIntegrationActivities(
+        @Path("id") instanceId: String
+    ): JsonElement
+
+    @GET("api/integrations/{id}/issues")
+    suspend fun searchIntegrationIssues(
+        @Path("id") instanceId: String,
+        @Query("q") query: String? = null,
+        @Query("projectId") projectId: String? = null
+    ): JsonElement
+
+    @PUT("api/time-entries/{id}/links/{instanceId}")
+    suspend fun upsertTimeEntryLink(
+        @Path("id") timeEntryId: String,
+        @Path("instanceId") instanceId: String,
+        @Body request: TimeEntryLinkRequest
+    ): TimesmithTimeEntryLink
+
+    @DELETE("api/time-entries/{id}/links/{instanceId}")
+    suspend fun deleteTimeEntryLink(
+        @Path("id") timeEntryId: String,
+        @Path("instanceId") instanceId: String
+    ): DeleteTimeEntryLinkResponse
 }

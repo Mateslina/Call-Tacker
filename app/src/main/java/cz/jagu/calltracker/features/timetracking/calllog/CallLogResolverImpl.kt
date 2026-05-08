@@ -36,7 +36,8 @@ class CallLogResolverImpl @Inject constructor(
 
         val selection = "${CallLog.Calls.DATE} > ?"
         val selectionArgs = arrayOf(afterMillis.toString())
-        val sortOrder = "${CallLog.Calls.DATE} DESC LIMIT $safeLimit"
+
+        val sortOrder = "${CallLog.Calls.DATE} DESC"
 
         val resolved = mutableListOf<ResolvedCallLogEntry>()
 
@@ -47,14 +48,21 @@ class CallLogResolverImpl @Inject constructor(
             selectionArgs,
             sortOrder
         )?.use { cursor ->
-            while (cursor.moveToNext()) {
+            val idIndex = cursor.getColumnIndex(CallLog.Calls._ID)
+            val numberIndex = cursor.getColumnIndex(CallLog.Calls.NUMBER)
+            val typeIndex = cursor.getColumnIndex(CallLog.Calls.TYPE)
+            val dateIndex = cursor.getColumnIndex(CallLog.Calls.DATE)
+            val durationIndex = cursor.getColumnIndex(CallLog.Calls.DURATION)
+            val cachedNameIndex = cursor.getColumnIndex(CallLog.Calls.CACHED_NAME)
+
+            while (cursor.moveToNext() && resolved.size < safeLimit) {
                 resolved += ResolvedCallLogEntry(
-                    id = cursor.getLong(0).toString(),
-                    number = cursor.getString(1),
-                    type = cursor.getInt(2),
-                    startAtMillis = cursor.getLong(3),
-                    durationSeconds = cursor.getLong(4),
-                    displayName = cursor.getString(5)
+                    id = if (idIndex >= 0) cursor.getLong(idIndex).toString() else "",
+                    number = if (numberIndex >= 0) cursor.getString(numberIndex) else null,
+                    type = if (typeIndex >= 0) cursor.getInt(typeIndex) else 0,
+                    startAtMillis = if (dateIndex >= 0) cursor.getLong(dateIndex) else 0L,
+                    durationSeconds = if (durationIndex >= 0) cursor.getLong(durationIndex) else 0L,
+                    displayName = if (cachedNameIndex >= 0) cursor.getString(cachedNameIndex) else null
                 )
             }
         }

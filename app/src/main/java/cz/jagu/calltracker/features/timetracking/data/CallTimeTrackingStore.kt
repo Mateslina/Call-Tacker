@@ -1,15 +1,19 @@
 package cz.jagu.calltracker.features.timetracking.data
 
 import android.content.Context
+import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import cz.jagu.calltracker.features.timetracking.model.ActiveCallTimeTrackingSession
 import cz.jagu.calltracker.features.timetracking.model.PausedTimerSnapshot
+import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
 import javax.inject.Singleton
 
 @Singleton
 class CallTimeTrackingStore @Inject constructor(
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val gson: Gson
 ) {
     private val prefs by lazy {
         context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -20,7 +24,11 @@ class CallTimeTrackingStore @Inject constructor(
             .putString(KEY_PAUSED_DESCRIPTION, snapshot.description)
             .putBoolean(KEY_PAUSED_BILLABLE, snapshot.billable)
             .putString(KEY_PAUSED_PROJECT_ID, snapshot.projectId)
-            .putString(KEY_PAUSED_TAG_IDS, snapshot.tagIds.joinToString(","))
+            .putString(KEY_PAUSED_TAG_IDS, snapshot.safeTagIds.joinToString(","))
+            .putString(
+                KEY_PAUSED_INTEGRATION_ASSIGNMENTS,
+                encodeIntegrationAssignments(snapshot.safeIntegrationAssignments)
+            )
             .apply()
     }
 
@@ -29,18 +37,16 @@ class CallTimeTrackingStore @Inject constructor(
         val billable = prefs.getBoolean(KEY_PAUSED_BILLABLE, false)
         val projectId = prefs.getString(KEY_PAUSED_PROJECT_ID, null)
         val tagIdsRaw = prefs.getString(KEY_PAUSED_TAG_IDS, null).orEmpty()
+        val integrationsRaw = prefs.getString(KEY_PAUSED_INTEGRATION_ASSIGNMENTS, null)
 
-        val tagIds = if (tagIdsRaw.isBlank()) {
-            emptyList()
-        } else {
-            tagIdsRaw.split(",").filter { it.isNotBlank() }
-        }
+        val tagIds = decodeCsvIds(tagIdsRaw)
 
         return PausedTimerSnapshot(
             description = description,
             billable = billable,
             projectId = projectId,
-            tagIds = tagIds
+            tagIds = tagIds,
+            integrationAssignments = decodeIntegrationAssignments(integrationsRaw)
         )
     }
 
@@ -50,103 +56,102 @@ class CallTimeTrackingStore @Inject constructor(
             .remove(KEY_PAUSED_BILLABLE)
             .remove(KEY_PAUSED_PROJECT_ID)
             .remove(KEY_PAUSED_TAG_IDS)
+            .remove(KEY_PAUSED_INTEGRATION_ASSIGNMENTS)
             .apply()
     }
 
     fun saveActiveCallSession(session: ActiveCallTimeTrackingSession) {
         prefs.edit()
-            .putString(KEY_ACTIVE_CALL_ENTRY_ID, session.timesmithEntryId)
-            .putLong(KEY_ACTIVE_CALL_STARTED_AT, session.startedAtMillis)
-            .putString(KEY_ACTIVE_CALL_PROJECT_ID, session.projectId)
-            .putString(KEY_ACTIVE_CALL_TAG_IDS, session.tagIds.joinToString(","))
-            .putBoolean(KEY_ACTIVE_CALL_BILLABLE, session.billable)
-            .putString(KEY_ACTIVE_CALL_NUMBER, session.number)
-            .putString(KEY_ACTIVE_CALL_LOOKUP_KEY, session.contactLookupKey)
-            .putBoolean(
-                KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER,
-                session.shouldRestorePausedTimer
+            .putString(KEY_ACTIVE_ENTRY_ID, session.timesmithEntryId)
+            .putLong(KEY_ACTIVE_STARTED_AT, session.startedAtMillis)
+            .putString(KEY_ACTIVE_PROJECT_ID, session.projectId)
+            .putString(KEY_ACTIVE_TAG_IDS, session.safeTagIds.joinToString(","))
+            .putBoolean(KEY_ACTIVE_BILLABLE, session.billable)
+            .putString(KEY_ACTIVE_NUMBER, session.number)
+            .putString(KEY_ACTIVE_CONTACT_LOOKUP_KEY, session.contactLookupKey)
+            .putBoolean(KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER, session.shouldRestorePausedTimer)
+            .putString(
+                KEY_ACTIVE_INTEGRATION_ASSIGNMENTS,
+                encodeIntegrationAssignments(session.safeIntegrationAssignments)
             )
             .apply()
     }
 
     fun getActiveCallSession(): ActiveCallTimeTrackingSession? {
-        val id = prefs.getString(KEY_ACTIVE_CALL_ENTRY_ID, null) ?: return null
-        val startedAt = prefs.getLong(KEY_ACTIVE_CALL_STARTED_AT, -1L)
-        if (startedAt <= 0L) return null
+        val entryId = prefs.getString(KEY_ACTIVE_ENTRY_ID, null) ?: return null
+        val startedAtMillis = prefs.getLong(KEY_ACTIVE_STARTED_AT, 0L)
+        if (startedAtMillis <= 0L) return null
 
-        val projectId = prefs.getString(KEY_ACTIVE_CALL_PROJECT_ID, null)
-        val tagIdsRaw = prefs.getString(KEY_ACTIVE_CALL_TAG_IDS, null).orEmpty()
-        val tagIds = if (tagIdsRaw.isBlank()) {
-            emptyList()
-        } else {
-            tagIdsRaw.split(",").filter { it.isNotBlank() }
-        }
-        val billable = prefs.getBoolean(KEY_ACTIVE_CALL_BILLABLE, true)
-        val number = prefs.getString(KEY_ACTIVE_CALL_NUMBER, null)
-        val contactLookupKey = prefs.getString(KEY_ACTIVE_CALL_LOOKUP_KEY, null)
-        val shouldRestorePausedTimer = prefs.getBoolean(
-            KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER,
-            false
-        )
+        val projectId = prefs.getString(KEY_ACTIVE_PROJECT_ID, null)
+        val tagIdsRaw = prefs.getString(KEY_ACTIVE_TAG_IDS, null).orEmpty()
+        val billable = prefs.getBoolean(KEY_ACTIVE_BILLABLE, true)
+        val number = prefs.getString(KEY_ACTIVE_NUMBER, null)
+        val contactLookupKey = prefs.getString(KEY_ACTIVE_CONTACT_LOOKUP_KEY, null)
+        val shouldRestorePausedTimer =
+            prefs.getBoolean(KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER, false)
+        val integrationsRaw = prefs.getString(KEY_ACTIVE_INTEGRATION_ASSIGNMENTS, null)
 
         return ActiveCallTimeTrackingSession(
-            timesmithEntryId = id,
-            startedAtMillis = startedAt,
+            timesmithEntryId = entryId,
+            startedAtMillis = startedAtMillis,
             projectId = projectId,
-            tagIds = tagIds,
+            tagIds = decodeCsvIds(tagIdsRaw),
             billable = billable,
             number = number,
             contactLookupKey = contactLookupKey,
-            shouldRestorePausedTimer = shouldRestorePausedTimer
+            shouldRestorePausedTimer = shouldRestorePausedTimer,
+            integrationAssignments = decodeIntegrationAssignments(integrationsRaw)
         )
     }
 
     fun updateActiveCallSessionAssignment(
         projectId: String?,
         tagIds: List<String>,
-        billable: Boolean
+        billable: Boolean,
+        integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
     ) {
-        val activeSession = getActiveCallSession() ?: return
+        val current = getActiveCallSession() ?: return
 
         saveActiveCallSession(
-            activeSession.copy(
+            current.copy(
                 projectId = projectId,
                 tagIds = tagIds.filter { it.isNotBlank() }.distinct(),
-                billable = billable
+                billable = billable,
+                integrationAssignments = integrationAssignments
+                    .filter { it.isValid }
+                    .distinctBy { it.dedupeKey() }
             )
         )
     }
 
     fun clearActiveCallSession() {
         prefs.edit()
-            .remove(KEY_ACTIVE_CALL_ENTRY_ID)
-            .remove(KEY_ACTIVE_CALL_STARTED_AT)
-            .remove(KEY_ACTIVE_CALL_PROJECT_ID)
-            .remove(KEY_ACTIVE_CALL_TAG_IDS)
-            .remove(KEY_ACTIVE_CALL_BILLABLE)
-            .remove(KEY_ACTIVE_CALL_NUMBER)
-            .remove(KEY_ACTIVE_CALL_LOOKUP_KEY)
-            .remove(KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER)
+            .remove(KEY_ACTIVE_ENTRY_ID)
+            .remove(KEY_ACTIVE_STARTED_AT)
+            .remove(KEY_ACTIVE_PROJECT_ID)
+            .remove(KEY_ACTIVE_TAG_IDS)
+            .remove(KEY_ACTIVE_BILLABLE)
+            .remove(KEY_ACTIVE_NUMBER)
+            .remove(KEY_ACTIVE_CONTACT_LOOKUP_KEY)
+            .remove(KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER)
+            .remove(KEY_ACTIVE_INTEGRATION_ASSIGNMENTS)
             .apply()
     }
-
-    data class LastCallContext(
-        val number: String?,
-        val contactLookupKey: String?
-    )
 
     fun saveLastCallContext(context: LastCallContext) {
         prefs.edit()
             .putString(KEY_LAST_CALL_NUMBER, context.number)
-            .putString(KEY_LAST_CALL_LOOKUP_KEY, context.contactLookupKey)
+            .putString(KEY_LAST_CALL_CONTACT_LOOKUP_KEY, context.contactLookupKey)
             .apply()
     }
 
     fun getLastCallContext(): LastCallContext? {
         val number = prefs.getString(KEY_LAST_CALL_NUMBER, null)
-        val lookupKey = prefs.getString(KEY_LAST_CALL_LOOKUP_KEY, null)
+        val lookupKey = prefs.getString(KEY_LAST_CALL_CONTACT_LOOKUP_KEY, null)
 
-        if (number == null && lookupKey == null) return null
+        if (number.isNullOrBlank() && lookupKey.isNullOrBlank()) {
+            return null
+        }
 
         return LastCallContext(
             number = number,
@@ -157,30 +162,36 @@ class CallTimeTrackingStore @Inject constructor(
     fun clearLastCallContext() {
         prefs.edit()
             .remove(KEY_LAST_CALL_NUMBER)
-            .remove(KEY_LAST_CALL_LOOKUP_KEY)
+            .remove(KEY_LAST_CALL_CONTACT_LOOKUP_KEY)
             .apply()
     }
-
-    data class CallEntryContext(
-        val number: String?,
-        val contactLookupKey: String?
-    )
 
     fun saveCallEntryContext(
         entryId: String,
         context: CallEntryContext
     ) {
+        val safeEntryId = entryId.trim()
+        if (safeEntryId.isBlank()) return
+
+        val prefix = callEntryContextPrefix(safeEntryId)
+
         prefs.edit()
-            .putString(callEntryNumberKey(entryId), context.number)
-            .putString(callEntryLookupKey(entryId), context.contactLookupKey)
+            .putString("${prefix}number", context.number)
+            .putString("${prefix}lookupKey", context.contactLookupKey)
             .apply()
     }
 
     fun getCallEntryContext(entryId: String): CallEntryContext? {
-        val number = prefs.getString(callEntryNumberKey(entryId), null)
-        val lookupKey = prefs.getString(callEntryLookupKey(entryId), null)
+        val safeEntryId = entryId.trim()
+        if (safeEntryId.isBlank()) return null
 
-        if (number == null && lookupKey == null) return null
+        val prefix = callEntryContextPrefix(safeEntryId)
+        val number = prefs.getString("${prefix}number", null)
+        val lookupKey = prefs.getString("${prefix}lookupKey", null)
+
+        if (number.isNullOrBlank() && lookupKey.isNullOrBlank()) {
+            return null
+        }
 
         return CallEntryContext(
             number = number,
@@ -189,34 +200,90 @@ class CallTimeTrackingStore @Inject constructor(
     }
 
     fun clearCallEntryContext(entryId: String) {
+        val safeEntryId = entryId.trim()
+        if (safeEntryId.isBlank()) return
+
+        val prefix = callEntryContextPrefix(safeEntryId)
+
         prefs.edit()
-            .remove(callEntryNumberKey(entryId))
-            .remove(callEntryLookupKey(entryId))
+            .remove("${prefix}number")
+            .remove("${prefix}lookupKey")
             .apply()
     }
 
-    private fun callEntryNumberKey(entryId: String): String = "call_entry_number.$entryId"
-    private fun callEntryLookupKey(entryId: String): String = "call_entry_lookup_key.$entryId"
+    private fun decodeCsvIds(raw: String?): List<String> {
+        if (raw.isNullOrBlank()) return emptyList()
+
+        return raw
+            .split(",")
+            .map { it.trim() }
+            .filter { it.isNotBlank() }
+            .distinct()
+    }
+
+    private fun encodeIntegrationAssignments(
+        assignments: List<TimeEntryIntegrationAssignment>
+    ): String {
+        val cleaned = assignments
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+
+        return gson.toJson(cleaned)
+    }
+
+    private fun decodeIntegrationAssignments(
+        raw: String?
+    ): List<TimeEntryIntegrationAssignment> {
+        if (raw.isNullOrBlank()) return emptyList()
+
+        return runCatching {
+            val type = object : TypeToken<List<TimeEntryIntegrationAssignment>>() {}.type
+
+            gson.fromJson<List<TimeEntryIntegrationAssignment>>(raw, type)
+                .orEmpty()
+                .filter { it.isValid }
+                .distinctBy { it.dedupeKey() }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun callEntryContextPrefix(entryId: String): String {
+        return "$KEY_CALL_ENTRY_CONTEXT_PREFIX$entryId."
+    }
+
+    data class LastCallContext(
+        val number: String?,
+        val contactLookupKey: String?
+    )
+
+    data class CallEntryContext(
+        val number: String?,
+        val contactLookupKey: String?
+    )
 
     companion object {
         private const val PREFS_NAME = "call_time_tracking_prefs"
 
-        private const val KEY_PAUSED_DESCRIPTION = "paused_description"
-        private const val KEY_PAUSED_BILLABLE = "paused_billable"
-        private const val KEY_PAUSED_PROJECT_ID = "paused_project_id"
-        private const val KEY_PAUSED_TAG_IDS = "paused_tag_ids"
+        private const val KEY_PAUSED_DESCRIPTION = "paused.description"
+        private const val KEY_PAUSED_BILLABLE = "paused.billable"
+        private const val KEY_PAUSED_PROJECT_ID = "paused.projectId"
+        private const val KEY_PAUSED_TAG_IDS = "paused.tagIds"
+        private const val KEY_PAUSED_INTEGRATION_ASSIGNMENTS = "paused.integrationAssignments"
 
-        private const val KEY_ACTIVE_CALL_ENTRY_ID = "active_call_entry_id"
-        private const val KEY_ACTIVE_CALL_STARTED_AT = "active_call_started_at"
-        private const val KEY_ACTIVE_CALL_PROJECT_ID = "active_call_project_id"
-        private const val KEY_ACTIVE_CALL_TAG_IDS = "active_call_tag_ids"
-        private const val KEY_ACTIVE_CALL_BILLABLE = "active_call_billable"
-        private const val KEY_ACTIVE_CALL_NUMBER = "active_call_number"
-        private const val KEY_ACTIVE_CALL_LOOKUP_KEY = "active_call_lookup_key"
-        private const val KEY_ACTIVE_CALL_SHOULD_RESTORE_PAUSED_TIMER =
-            "active_call_should_restore_paused_timer"
+        private const val KEY_ACTIVE_ENTRY_ID = "active.entryId"
+        private const val KEY_ACTIVE_STARTED_AT = "active.startedAtMillis"
+        private const val KEY_ACTIVE_PROJECT_ID = "active.projectId"
+        private const val KEY_ACTIVE_TAG_IDS = "active.tagIds"
+        private const val KEY_ACTIVE_BILLABLE = "active.billable"
+        private const val KEY_ACTIVE_NUMBER = "active.number"
+        private const val KEY_ACTIVE_CONTACT_LOOKUP_KEY = "active.contactLookupKey"
+        private const val KEY_ACTIVE_SHOULD_RESTORE_PAUSED_TIMER =
+            "active.shouldRestorePausedTimer"
+        private const val KEY_ACTIVE_INTEGRATION_ASSIGNMENTS =
+            "active.integrationAssignments"
 
-        private const val KEY_LAST_CALL_NUMBER = "last_call_number"
-        private const val KEY_LAST_CALL_LOOKUP_KEY = "last_call_lookup_key"
+        private const val KEY_LAST_CALL_NUMBER = "lastCall.number"
+        private const val KEY_LAST_CALL_CONTACT_LOOKUP_KEY = "lastCall.contactLookupKey"
+
+        private const val KEY_CALL_ENTRY_CONTEXT_PREFIX = "callEntryContext."
     }
 }

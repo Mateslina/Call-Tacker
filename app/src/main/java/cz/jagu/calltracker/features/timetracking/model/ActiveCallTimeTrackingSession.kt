@@ -8,5 +8,14 @@ data class ActiveCallTimeTrackingSession(
     val billable: Boolean,
     val number: String?,
     val contactLookupKey: String?,
-    val shouldRestorePausedTimer: Boolean = false
-)
+    val shouldRestorePausedTimer: Boolean = false,
+    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+) {
+    val safeTagIds: List<String>
+        get() = tagIds.filter { it.isNotBlank() }.distinct()
+
+    val safeIntegrationAssignments: List<TimeEntryIntegrationAssignment>
+        get() = integrationAssignments
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+}
