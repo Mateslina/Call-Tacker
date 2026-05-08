@@ -77,6 +77,7 @@ data class TimesmithIntegrationTagMappingEntity(
     indices = [
         Index("timeEntryId"),
         Index("instanceId"),
+        Index("integrationId"),
         Index("linkType"),
         Index("externalIssueId"),
         Index("externalIssueKey")
@@ -85,11 +86,14 @@ data class TimesmithIntegrationTagMappingEntity(
 data class TimesmithTimeEntryLinkEntity(
     val timeEntryId: String,
     val instanceId: String,
+    val integrationId: String?,
     val linkId: String?,
     val linkType: String,
     val externalIssueId: String,
     val externalIssueKey: String?,
     val externalIssueTitle: String?,
     val externalIssueUrl: String?,
+    val externalProjectName: String?,
+    val activityId: Int?,
     val cachedAtEpochMillis: Long
 )

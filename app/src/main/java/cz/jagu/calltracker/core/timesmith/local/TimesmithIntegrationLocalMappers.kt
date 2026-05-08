@@ -94,26 +94,32 @@ fun TimesmithTimeEntryLink.toEntity(
     return TimesmithTimeEntryLinkEntity(
         timeEntryId = timeEntryId,
         instanceId = instanceId,
+        integrationId = integrationId,
         linkId = id,
         linkType = linkType,
         externalIssueId = externalIssueId,
         externalIssueKey = externalIssueKey,
         externalIssueTitle = externalIssueTitle,
         externalIssueUrl = externalIssueUrl,
+        externalProjectName = externalProjectName,
+        activityId = activityId,
         cachedAtEpochMillis = nowEpochMillis
     )
 }
 
 fun TimesmithTimeEntryLinkEntity.toDomain(): TimesmithTimeEntryLink {
     return TimesmithTimeEntryLink(
-        id = linkId.orEmpty(),
+        id = linkId ?: "",
         timeEntryId = timeEntryId,
         instanceId = instanceId,
+        integrationId = integrationId,
         linkType = linkType,
         externalIssueId = externalIssueId,
         externalIssueKey = externalIssueKey,
         externalIssueTitle = externalIssueTitle,
-        externalIssueUrl = externalIssueUrl
+        externalIssueUrl = externalIssueUrl,
+        externalProjectName = externalProjectName,
+        activityId = activityId
     )
 }
 

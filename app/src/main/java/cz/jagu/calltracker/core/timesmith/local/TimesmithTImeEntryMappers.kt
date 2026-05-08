@@ -22,6 +22,8 @@ fun TimesmithTimeEntryWithTagsLocal.toDomain(): TimesmithTimeEntry {
                 tag = null
             )
         },
-        links = emptyList()
+        timeEntryLinksPayload = links.map { link ->
+            link.toDomain()
+        }
     )
 }

@@ -213,16 +213,23 @@ class CallAssignmentSyncer @Inject constructor(
     ): Boolean {
         val detailedEntry = loadDetailedEntryOrFallback(pair.entry)
 
-        val integrationAssignments = resolveIntegrationAssignmentsForEntry(
+        val resolvedLinks = resolveIntegrationAssignmentsForEntry(
             entry = detailedEntry,
             integrations = integrations
         )
+
+        if (resolvedLinks.fromEntryLinks && resolvedLinks.assignments.isNotEmpty()) {
+            matcher.rememberLastIntegrationAssignmentsForNumber(
+                number = pair.call.number,
+                assignments = resolvedLinks.assignments
+            )
+        }
 
         val resolvedAssignment = assignmentResolver.resolveForSelectedAssignment(
             projectId = detailedEntry.projectId,
             tagIds = detailedEntry.safeTagIds,
             billable = detailedEntry.billable,
-            explicitIntegrationAssignments = integrationAssignments
+            explicitIntegrationAssignments = resolvedLinks.assignments
         )
 
         matcher.saveMapping(
@@ -246,8 +253,13 @@ class CallAssignmentSyncer @Inject constructor(
     private suspend fun loadDetailedEntryOrFallback(
         entry: TimesmithTimeEntry
     ): TimesmithTimeEntry {
-        if (entry.links.orEmpty().isNotEmpty()) return entry
-
+        /*
+         * Always prefer the detail endpoint here. The list cache can contain an older
+         * project link while the user has already changed the entry in Timesmith UI
+         * to a concrete Redmine issue/task. Timesmith displays the integration target
+         * from the entry links, so this sync path must read the current server-side
+         * links before saving the phone-number mapping.
+         */
         return runCatching {
             timesmithRepository.getTimeEntry(entry.id)
         }.onFailure { throwable ->
@@ -262,34 +274,55 @@ class CallAssignmentSyncer @Inject constructor(
     private suspend fun resolveIntegrationAssignmentsForEntry(
         entry: TimesmithTimeEntry,
         integrations: List<TimesmithIntegrationAdapter>
-    ): List<TimeEntryIntegrationAssignment> {
+    ): EntryIntegrationAssignments {
         val assignmentsFromLinks = entry.links
-            .orEmpty()
             .mapNotNull { link ->
-                val integrationId = findIntegrationIdForInstance(
+                val fallbackIntegrationId = findIntegrationIdForInstance(
                     instanceId = link.instanceId,
                     integrations = integrations
                 )
 
-                if (integrationId == null) {
-                    null
-                } else {
-                    link.toIntegrationAssignment(integrationId)
-                }
+                link.toIntegrationAssignment(
+                    fallbackIntegrationId = fallbackIntegrationId
+                )
             }
             .filter { it.isValid }
             .distinctBy { it.dedupeKey() }
 
         if (assignmentsFromLinks.isNotEmpty()) {
-            return assignmentsFromLinks
+            Log.d(
+                TAG,
+                "Resolved integration assignments from entry links: " +
+                        "timeEntryId=${entry.id}, " +
+                        "count=${assignmentsFromLinks.size}, " +
+                        "hasIssue=${assignmentsFromLinks.any { it.hasIssueTarget }}, " +
+                        "assignments=${assignmentsFromLinks.joinToString { assignment ->
+                            "${assignment.linkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
+                        }}"
+            )
+
+            return EntryIntegrationAssignments(
+                assignments = assignmentsFromLinks,
+                fromEntryLinks = true
+            )
         }
 
-        return assignmentResolver.resolveForSelectedAssignment(
-            projectId = entry.projectId,
-            tagIds = entry.safeTagIds,
-            billable = entry.billable,
-            explicitIntegrationAssignments = emptyList()
-        ).safeIntegrationAssignments
+        Log.d(
+            TAG,
+            "No integration links found on time entry; falling back to project/tag mappings: " +
+                    "timeEntryId=${entry.id}, " +
+                    "hasExplicitLinksPayload=${entry.hasExplicitLinksPayload}"
+        )
+
+        return EntryIntegrationAssignments(
+            assignments = assignmentResolver.resolveForSelectedAssignment(
+                projectId = entry.projectId,
+                tagIds = entry.safeTagIds,
+                billable = entry.billable,
+                explicitIntegrationAssignments = emptyList()
+            ).safeIntegrationAssignments,
+            fromEntryLinks = false
+        )
     }
 
     private fun findIntegrationIdForInstance(
@@ -436,6 +469,11 @@ class CallAssignmentSyncer @Inject constructor(
 
         return (endMillis - startMillis) / 1000L
     }
+
+    private data class EntryIntegrationAssignments(
+        val assignments: List<TimeEntryIntegrationAssignment>,
+        val fromEntryLinks: Boolean
+    )
 
     private data class MatchedCallTimeEntry(
         val call: CallLogEntry,

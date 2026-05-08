@@ -21,6 +21,7 @@ import cz.jagu.calltracker.features.timetracking.export.CALL_TRACKER_SYNC_TAG_NA
 import cz.jagu.calltracker.features.timetracking.export.ExportedCallsStore
 import cz.jagu.calltracker.features.timetracking.export.domain.CallExportRepository
 import cz.jagu.calltracker.features.timetracking.integration.TimesmithTimeEntryIntegrationLinker
+import cz.jagu.calltracker.features.timetracking.integration.toIntegrationAssignment
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberNormalizer
 import cz.jagu.calltracker.features.timetracking.matcher.PhoneNumberProjectMatcher
 import cz.jagu.calltracker.features.timetracking.model.ActiveCallTimeTrackingSession
@@ -412,7 +413,19 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
         )
 
-        syncLatestMappingBeforeFinalUpdateBestEffort(finalNumber)
+        val activeSessionHasIssueAssignment = activeCallSession.safeIntegrationAssignments
+            .any { it.hasIssueTarget }
+
+        if (activeSessionHasIssueAssignment) {
+            Log.d(
+                TAG,
+                "Skipping latest mapping sync before final update because active call session " +
+                        "already contains a concrete integration issue link. This prevents a freshly " +
+                        "loaded project mapping from overwriting the issue link."
+            )
+        } else {
+            syncLatestMappingBeforeFinalUpdateBestEffort(finalNumber)
+        }
 
         val requiredSyncTagId = getRequiredSyncTagIdForAutomaticCall()
         val latestMapping = matcher.resolveForNumber(finalNumber)
@@ -435,9 +448,29 @@ class CallTimeTrackingCoordinator @Inject constructor(
         val baseBillable =
             refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
 
+        val serverEntryIntegrationAssignments = resolveIntegrationAssignmentsFromEntryLinks(
+            entry = refreshedStopped ?: stopped,
+            context = "stopped call entry before final assignment"
+        )
+
+        if (serverEntryIntegrationAssignments.isNotEmpty()) {
+            matcher.rememberLastIntegrationAssignmentsForContext(
+                normalizedNumber = finalNormalizedNumber,
+                contactLookupKey = finalContactLookupKey,
+                assignments = serverEntryIntegrationAssignments
+            )
+        }
+
         val latestAssignment = if (latestMapping != null) {
-            assignmentResolver.resolveFromMappingOrDefaults(
-                mapping = latestMapping,
+            assignmentResolver.resolveForSelectedAssignment(
+                projectId = latestMapping.projectId,
+                tagIds = latestMapping.tagIds,
+                billable = latestMapping.billable,
+                explicitIntegrationAssignments = mergeIntegrationAssignmentsPreservingIssuePriority(
+                    serverAssignments = serverEntryIntegrationAssignments,
+                    latestAssignments = latestMapping.integrationAssignments,
+                    activeSessionAssignments = activeCallSession.safeIntegrationAssignments
+                ),
                 requiredSyncTagId = requiredSyncTagId
             )
         } else {
@@ -445,7 +478,11 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 projectId = baseProjectId,
                 tagIds = baseTagIds,
                 billable = baseBillable,
-                explicitIntegrationAssignments = activeCallSession.safeIntegrationAssignments,
+                explicitIntegrationAssignments = mergeIntegrationAssignmentsPreservingIssuePriority(
+                    serverAssignments = serverEntryIntegrationAssignments,
+                    latestAssignments = emptyList(),
+                    activeSessionAssignments = activeCallSession.safeIntegrationAssignments
+                ),
                 requiredSyncTagId = requiredSyncTagId
             )
         }
@@ -1121,6 +1158,99 @@ class CallTimeTrackingCoordinator @Inject constructor(
         Log.d(TAG, "Marked automatic call as exported: callLogId=$callLogId, timeEntryId=$timeEntryId")
     }
 
+    private suspend fun resolveIntegrationAssignmentsFromEntryLinks(
+        entry: TimesmithTimeEntry?,
+        context: String
+    ): List<TimeEntryIntegrationAssignment> {
+        val links = entry?.links.orEmpty()
+        if (links.isEmpty()) {
+            Log.d(
+                TAG,
+                "No server integration links on entry: " +
+                        "context=$context, " +
+                        "timeEntryId=${entry?.id}, " +
+                        "hasExplicitLinksPayload=${entry?.hasExplicitLinksPayload}"
+            )
+            return emptyList()
+        }
+
+        val integrations = runCatching {
+            timesmithRepository.getCachedIntegrations()
+        }.getOrDefault(emptyList())
+
+        val assignments = links.mapNotNull { link ->
+            val fallbackIntegrationId = integrations.firstOrNull { adapter ->
+                adapter.instances.any { instance ->
+                    instance.instanceId == link.instanceId
+                }
+            }?.id
+
+            link.toIntegrationAssignment(
+                fallbackIntegrationId = fallbackIntegrationId
+            )
+        }
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+
+        if (assignments.isNotEmpty()) {
+            Log.d(
+                TAG,
+                "Resolved server integration links from entry: context=$context, " +
+                        "timeEntryId=${entry?.id}, assignments=${assignments.size}, " +
+                        "hasIssue=${assignments.any { it.hasIssueTarget }}, " +
+                        "assignments=${assignments.joinToString { assignment ->
+                            "${assignment.linkType}:${assignment.remoteIssueId ?: assignment.remoteProjectId}:${assignment.remoteIssueKey ?: assignment.remoteProjectKey}"
+                        }}"
+            )
+        }
+
+        return assignments
+    }
+
+    private fun mergeIntegrationAssignmentsPreservingIssuePriority(
+        serverAssignments: List<TimeEntryIntegrationAssignment>,
+        latestAssignments: List<TimeEntryIntegrationAssignment>,
+        activeSessionAssignments: List<TimeEntryIntegrationAssignment>
+    ): List<TimeEntryIntegrationAssignment> {
+        val orderedAssignments = (serverAssignments + latestAssignments + activeSessionAssignments)
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+
+        if (orderedAssignments.none { it.hasIssueTarget }) {
+            return orderedAssignments
+        }
+
+        return orderedAssignments
+            .groupBy { it.instanceId to it.integrationId }
+            .values
+            .mapNotNull { group ->
+                val issue = group.firstOrNull { it.hasIssueTarget }
+                if (issue != null) {
+                    val projectFallback = group.firstOrNull { it.hasProjectTarget }
+                    val activityFallback = group.firstOrNull { it.hasActivityTarget }
+
+                    issue.copy(
+                        remoteProjectId = issue.remoteProjectId ?: projectFallback?.remoteProjectId,
+                        remoteProjectKey = issue.remoteProjectKey ?: projectFallback?.remoteProjectKey,
+                        remoteProjectName = issue.remoteProjectName ?: projectFallback?.remoteProjectName,
+                        remoteProjectUrl = issue.remoteProjectUrl ?: projectFallback?.remoteProjectUrl,
+                        remoteActivityId = issue.remoteActivityId
+                            ?: activityFallback?.remoteActivityId
+                            ?: projectFallback?.remoteActivityId,
+                        remoteActivityName = issue.remoteActivityName
+                            ?: activityFallback?.remoteActivityName
+                            ?: projectFallback?.remoteActivityName,
+                        linkType = TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE
+                    )
+                } else {
+                    group.firstOrNull { it.hasProjectTarget }
+                        ?: group.firstOrNull { it.hasActivityTarget }
+                }
+            }
+            .filter { it.isValid }
+            .distinctBy { it.dedupeKey() }
+    }
+
     private suspend fun linkIntegrationsBestEffort(
         entryId: String?,
         assignments: List<TimeEntryIntegrationAssignment>,
@@ -1205,7 +1335,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
         private const val CALL_LOG_START_TOLERANCE_MILLIS = 15_000L
         private const val CALL_LOG_DURATION_TOLERANCE_SECONDS = 15L
         private const val PERFECT_CALL_LOG_MATCH_SCORE = 0L
-        private const val CALL_START_MAPPING_SYNC_TIMEOUT_MS = 1_500L
+        private const val CALL_START_MAPPING_SYNC_TIMEOUT_MS = 3000L
         private const val CALL_END_MAPPING_SYNC_TIMEOUT_MS = 2_500L
         private const val LOCAL_ONLY_SESSION_PREFIX = "local-only:"
         private const val SYNTHETIC_CALL_LOG_ID_PREFIX = "synthetic-call-log:"

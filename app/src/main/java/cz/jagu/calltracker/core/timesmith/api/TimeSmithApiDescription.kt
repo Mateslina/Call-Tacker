@@ -123,4 +123,10 @@ interface TimesmithApiDescription {
         @Path("id") timeEntryId: String,
         @Path("instanceId") instanceId: String
     ): DeleteTimeEntryLinkResponse
+
+    @GET("api/time-entries/{id}/links/{instanceId}")
+    suspend fun getTimeEntryLink(
+        @Path("id") timeEntryId: String,
+        @Path("instanceId") instanceId: String
+    ): Response<TimesmithTimeEntryLink>
 }

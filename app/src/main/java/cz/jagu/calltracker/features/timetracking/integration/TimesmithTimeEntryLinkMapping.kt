@@ -4,72 +4,67 @@ import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntryLink
 import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 
 fun TimesmithTimeEntryLink.toIntegrationAssignment(
-    integrationId: String
+    fallbackIntegrationId: String? = null
 ): TimeEntryIntegrationAssignment? {
     if (instanceId.isBlank()) return null
-    if (integrationId.isBlank()) return null
     if (externalIssueId.isBlank()) return null
+
+    val resolvedIntegrationId = integrationId
+        ?.takeIf { it.isNotBlank() }
+        ?: fallbackIntegrationId?.takeIf { it.isNotBlank() }
+        ?: return null
+
+    val normalizedType = linkType.lowercase()
+    val activity = activityId?.toString()
 
     return TimeEntryIntegrationAssignment(
         instanceId = instanceId,
-        integrationId = integrationId,
-        remoteProjectId = if (linkType.equals(
-                TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT,
-                ignoreCase = true
-            )
-        ) {
+        integrationId = resolvedIntegrationId,
+
+        remoteProjectId = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT) {
             externalIssueId
         } else {
             null
         },
-        remoteProjectKey = if (linkType.equals(
-                TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT,
-                ignoreCase = true
-            )
-        ) {
+        remoteProjectKey = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT) {
             externalIssueKey
         } else {
             null
         },
-        remoteProjectName = if (linkType.equals(
-                TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT,
-                ignoreCase = true
-            )
-        ) {
+        remoteProjectName = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT) {
             externalIssueTitle
         } else {
-            null
+            externalProjectName
         },
-        remoteProjectUrl = if (linkType.equals(
-                TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT,
-                ignoreCase = true
-            )
-        ) {
+        remoteProjectUrl = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT) {
             externalIssueUrl
         } else {
             null
         },
-        remoteActivityId = if (linkType.equals(
-                TimeEntryIntegrationAssignment.LINK_TYPE_ACTIVITY,
-                ignoreCase = true
-            )
-        ) {
+
+        remoteActivityId = activity,
+
+        remoteIssueId = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE) {
             externalIssueId
         } else {
             null
         },
-        remoteIssueId = if (linkType.equals(
-                TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE,
-                ignoreCase = true
-            )
-        ) {
-            externalIssueId
+        remoteIssueKey = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE) {
+            externalIssueKey
         } else {
             null
         },
-        remoteIssueKey = externalIssueKey,
-        remoteIssueTitle = externalIssueTitle,
-        remoteIssueUrl = externalIssueUrl,
-        linkType = linkType
+        remoteIssueTitle = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE) {
+            externalIssueTitle
+        } else {
+            null
+        },
+        remoteIssueUrl = if (normalizedType == TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE) {
+            externalIssueUrl
+        } else {
+            null
+        },
+
+        linkType = normalizedType
     ).takeIf { it.isValid }
 }

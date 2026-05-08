@@ -6,8 +6,9 @@ import androidx.room.PrimaryKey
 import cz.jagu.calltracker.core.timesmith.model.TimesmithProject
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTag
 import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntry
-import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntryTag
+import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntryLink
 import cz.jagu.calltracker.core.timesmith.model.TimesmithWorkspace
+import cz.jagu.calltracker.core.timesmith.model.TimesmithTimeEntryTag
 
 @Entity(
     tableName = "timesmith_projects",
@@ -163,7 +164,8 @@ fun TimesmithWorkspaceEntity.toDomain(): TimesmithWorkspace {
 }
 
 fun TimesmithTimeEntryEntity.toDomain(
-    tagIds: List<String>
+    tagIds: List<String>,
+    cachedLinks: List<TimesmithTimeEntryLink> = emptyList()
 ): TimesmithTimeEntry {
     return TimesmithTimeEntry(
         id = id,
@@ -180,10 +182,10 @@ fun TimesmithTimeEntryEntity.toDomain(
                 tagId = tagId,
                 tag = null
             )
-        }
+        },
+        cachedLinks = cachedLinks
     )
 }
-
 fun TimesmithProject.toEntity(
     workspaceId: String?,
     nowEpochMillis: Long

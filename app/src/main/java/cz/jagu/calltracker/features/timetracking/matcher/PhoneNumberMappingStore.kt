@@ -3,6 +3,7 @@ package cz.jagu.calltracker.features.timetracking.matcher
 import android.content.Context
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
+import cz.jagu.calltracker.features.timetracking.integration.IntegrationAssignmentMerger
 import cz.jagu.calltracker.features.timetracking.model.TimeEntryIntegrationAssignment
 import dagger.hilt.android.qualifiers.ApplicationContext
 import javax.inject.Inject
@@ -20,6 +21,7 @@ class PhoneNumberMappingStore @Inject constructor(
 
     fun saveNumberMapping(mapping: PhoneNumberMapping) {
         val normalizedNumber = mapping.normalizedNumber ?: return
+
         saveInternal(
             prefix = numberPrefix(normalizedNumber),
             mapping = mapping
@@ -28,6 +30,7 @@ class PhoneNumberMappingStore @Inject constructor(
 
     fun saveContactMapping(mapping: PhoneNumberMapping) {
         val lookupKey = mapping.contactLookupKey ?: return
+
         saveInternal(
             prefix = contactPrefix(lookupKey),
             mapping = mapping
@@ -36,6 +39,7 @@ class PhoneNumberMappingStore @Inject constructor(
 
     fun getNumberMapping(normalizedNumber: String?): PhoneNumberMapping? {
         if (normalizedNumber.isNullOrBlank()) return null
+
         return readInternal(
             prefix = numberPrefix(normalizedNumber),
             fallbackNormalizedNumber = normalizedNumber,
@@ -45,6 +49,7 @@ class PhoneNumberMappingStore @Inject constructor(
 
     fun getContactMapping(contactLookupKey: String?): PhoneNumberMapping? {
         if (contactLookupKey.isNullOrBlank()) return null
+
         return readInternal(
             prefix = contactPrefix(contactLookupKey),
             fallbackNormalizedNumber = null,
@@ -56,6 +61,12 @@ class PhoneNumberMappingStore @Inject constructor(
         prefix: String,
         mapping: PhoneNumberMapping
     ) {
+        /*
+         * Full latest-state replacement.
+         *
+         * Do not merge with old assignments here. If the latest known Timesmith
+         * state says project, project must replace old issue.
+         */
         prefs.edit()
             .putString("${prefix}project", mapping.projectId)
             .putString("${prefix}tags", mapping.tagIds.joinToString(","))
@@ -111,25 +122,9 @@ class PhoneNumberMappingStore @Inject constructor(
     private fun encodeIntegrationAssignments(
         assignments: List<TimeEntryIntegrationAssignment>
     ): String {
-        val cleaned = assignments
-            .filter { it.isValid }
-            .distinctBy { assignment ->
-                buildString {
-                    append(assignment.instanceId)
-                    append("|")
-                    append(assignment.integrationId)
-                    append("|")
-                    append(assignment.remoteProjectId.orEmpty())
-                    append("|")
-                    append(assignment.remoteActivityId.orEmpty())
-                    append("|")
-                    append(assignment.remoteIssueId.orEmpty())
-                    append("|")
-                    append(assignment.remoteIssueKey.orEmpty())
-                }
-            }
-
-        return gson.toJson(cleaned)
+        return gson.toJson(
+            IntegrationAssignmentMerger.collapseCurrentBatch(assignments)
+        )
     }
 
     private fun decodeIntegrationAssignments(
@@ -139,30 +134,20 @@ class PhoneNumberMappingStore @Inject constructor(
 
         return runCatching {
             val type = object : TypeToken<List<TimeEntryIntegrationAssignment>>() {}.type
+
             gson.fromJson<List<TimeEntryIntegrationAssignment>>(raw, type)
                 .orEmpty()
-                .filter { it.isValid }
-                .distinctBy { assignment ->
-                    buildString {
-                        append(assignment.instanceId)
-                        append("|")
-                        append(assignment.integrationId)
-                        append("|")
-                        append(assignment.remoteProjectId.orEmpty())
-                        append("|")
-                        append(assignment.remoteActivityId.orEmpty())
-                        append("|")
-                        append(assignment.remoteIssueId.orEmpty())
-                        append("|")
-                        append(assignment.remoteIssueKey.orEmpty())
-                    }
-                }
+                .let(IntegrationAssignmentMerger::collapseCurrentBatch)
         }.getOrDefault(emptyList())
     }
 
-    private fun numberPrefix(normalizedNumber: String): String = "number.$normalizedNumber."
+    private fun numberPrefix(normalizedNumber: String): String {
+        return "number.$normalizedNumber."
+    }
 
-    private fun contactPrefix(lookupKey: String): String = "contact.$lookupKey."
+    private fun contactPrefix(lookupKey: String): String {
+        return "contact.$lookupKey."
+    }
 
     companion object {
         private const val PREFS_NAME = "phone_number_mapping_prefs"

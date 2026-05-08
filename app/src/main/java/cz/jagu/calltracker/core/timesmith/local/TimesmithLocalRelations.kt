@@ -7,6 +7,7 @@ import androidx.room.Relation
 data class TimesmithTimeEntryWithTagsLocal(
     @Embedded
     val entry: TimesmithTimeEntryEntity,
+
     @Relation(
         parentColumn = "id",
         entityColumn = "id",
@@ -16,5 +17,11 @@ data class TimesmithTimeEntryWithTagsLocal(
             entityColumn = "tagId"
         )
     )
-    val tags: List<TimesmithTagEntity>
+    val tags: List<TimesmithTagEntity>,
+
+    @Relation(
+        parentColumn = "id",
+        entityColumn = "timeEntryId"
+    )
+    val links: List<TimesmithTimeEntryLinkEntity>
 )

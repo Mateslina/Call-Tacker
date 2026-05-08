@@ -19,6 +19,7 @@ class TimesmithTimeEntryIntegrationLinker @Inject constructor(
         val cleanedAssignments = assignments
             .filter { it.isValid }
             .distinctBy { it.dedupeKey() }
+            .let(::collapseAssignmentsPerIntegrationInstance)
 
         if (timeEntryId.isBlank()) {
             return LinkResult(
@@ -127,6 +128,29 @@ class TimesmithTimeEntryIntegrationLinker @Inject constructor(
             linkedCount = linkedCount,
             skippedCount = skippedCount,
             failedAssignments = failed
+        )
+    }
+
+    private fun collapseAssignmentsPerIntegrationInstance(
+        assignments: List<TimeEntryIntegrationAssignment>
+    ): List<TimeEntryIntegrationAssignment> {
+        return IntegrationAssignmentMerger.collapseCurrentBatch(assignments)
+    }
+
+    private fun mergeAssignmentMetadata(
+        primary: TimeEntryIntegrationAssignment,
+        fallbacks: List<TimeEntryIntegrationAssignment>
+    ): TimeEntryIntegrationAssignment {
+        val projectFallback = fallbacks.firstOrNull { it.hasProjectTarget }
+        val activityFallback = fallbacks.firstOrNull { it.hasActivityTarget }
+
+        return primary.copy(
+            remoteProjectId = primary.remoteProjectId ?: projectFallback?.remoteProjectId,
+            remoteProjectKey = primary.remoteProjectKey ?: projectFallback?.remoteProjectKey,
+            remoteProjectName = primary.remoteProjectName ?: projectFallback?.remoteProjectName,
+            remoteProjectUrl = primary.remoteProjectUrl ?: projectFallback?.remoteProjectUrl,
+            remoteActivityId = primary.remoteActivityId ?: activityFallback?.remoteActivityId ?: projectFallback?.remoteActivityId,
+            remoteActivityName = primary.remoteActivityName ?: activityFallback?.remoteActivityName ?: projectFallback?.remoteActivityName
         )
     }
 

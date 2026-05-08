@@ -46,14 +46,24 @@ class CallTimeEntryMappingUpdater @Inject constructor(
         )
 
         if (number != null || contactLookupKey != null) {
+            val normalizedNumber = PhoneNumberNormalizer.normalize(number)
+
             matcher.saveMappingForContext(
-                normalizedNumber = PhoneNumberNormalizer.normalize(number),
+                normalizedNumber = normalizedNumber,
                 contactLookupKey = contactLookupKey,
                 projectId = resolvedAssignment.projectId,
                 tagIds = resolvedAssignment.safeTagIds,
                 billable = resolvedAssignment.billable,
                 integrationAssignments = resolvedAssignment.safeIntegrationAssignments
             )
+
+            if (existingIntegrationAssignments.isNotEmpty()) {
+                matcher.rememberLastIntegrationAssignmentsForContext(
+                    normalizedNumber = normalizedNumber,
+                    contactLookupKey = contactLookupKey,
+                    assignments = existingIntegrationAssignments
+                )
+            }
 
             store.saveLastCallContext(
                 CallTimeTrackingStore.LastCallContext(

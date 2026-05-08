@@ -289,7 +289,11 @@ class TimesmithRepositoryImpl @Inject constructor(
     }
 
     override suspend fun getCachedTrackedTimeEntry(id: String): TimesmithTimeEntry? {
-        return timeEntryDao.getEntryByIdWithTags(id)?.toDomain()
+        val entry = timeEntryDao.getEntryByIdWithTags(id)?.toDomain() ?: return null
+        val links = integrationDao.getTimeEntryLinksForEntry(id)
+            .map { it.toDomain() }
+
+        return entry.copy(cachedLinks = links)
     }
 
     override suspend fun getProjects(): List<TimesmithProject> {
@@ -374,7 +378,8 @@ class TimesmithRepositoryImpl @Inject constructor(
     override suspend fun getTimeEntry(
         id: String
     ): TimesmithTimeEntry {
-        val entry = api.getTimeEntry(id)
+        val rawEntry = api.getTimeEntry(id)
+        val entry = enrichTimeEntryWithIntegrationLinks(rawEntry)
 
         logEntry("getTimeEntry", entry)
         syncSingleTrackedEntry(entry)
@@ -716,6 +721,25 @@ class TimesmithRepositoryImpl @Inject constructor(
         if (crossRefs.isNotEmpty()) {
             timeEntryDao.upsertEntryTagCrossRefs(crossRefs)
         }
+
+        val entriesWithExplicitLinksPayload = entries.filter { it.hasExplicitLinksPayload }
+
+        if (entriesWithExplicitLinksPayload.isNotEmpty()) {
+            integrationDao.deleteTimeEntryLinksForEntries(
+                entriesWithExplicitLinksPayload.map { it.id }
+            )
+        }
+
+        val links = entries
+            .flatMap { entry ->
+                entry.links.map { link ->
+                    link.toEntity(nowEpochMillis = now)
+                }
+            }
+
+        if (links.isNotEmpty()) {
+            integrationDao.upsertTimeEntryLinks(links)
+        }
     }
 
     private suspend fun resolveSyncTagId(): String? {
@@ -903,8 +927,54 @@ class TimesmithRepositoryImpl @Inject constructor(
                     "projectId=${entry.projectId}, rawTagIds=${entry.tagIds}, " +
                     "safeTagIds=${entry.safeTagIds}, billable=${entry.billable}, " +
                     "startTime=${entry.startTime}, endTime=${entry.endTime}, " +
-                    "duration=${entry.duration}"
+                    "duration=${entry.duration}, " +
+                    "hasExplicitLinksPayload=${entry.hasExplicitLinksPayload}, " +
+                    "links=${entry.links.joinToString(prefix = "[", postfix = "]") { link ->
+                        "${link.linkType}:${link.externalIssueId}:${link.externalIssueKey.orEmpty()}:${link.externalIssueTitle.orEmpty()}"
+                    }}"
         )
+    }
+
+    private suspend fun enrichTimeEntryWithIntegrationLinks(
+        entry: TimesmithTimeEntry
+    ): TimesmithTimeEntry {
+        val directLinks = entry.links
+
+        val cachedLinks = runCatching {
+            integrationDao.getTimeEntryLinksForEntry(entry.id)
+                .map { it.toDomain() }
+        }.getOrDefault(emptyList())
+
+        val mergedLinks = mergeTimeEntryLinks(
+            directLinks + cachedLinks
+        )
+
+        return if (mergedLinks.isEmpty()) {
+            entry
+        } else {
+            entry.copy(cachedLinks = mergedLinks)
+        }
+    }
+
+    private fun mergeTimeEntryLinks(
+        links: List<TimesmithTimeEntryLink>
+    ): List<TimesmithTimeEntryLink> {
+        return links
+            .filter {
+                it.timeEntryId.isNotBlank() &&
+                        it.instanceId.isNotBlank() &&
+                        it.linkType.isNotBlank() &&
+                        it.externalIssueId.isNotBlank()
+            }
+            .groupBy { it.timeEntryId to it.instanceId }
+            .values
+            .mapNotNull { group ->
+                group.firstOrNull {
+                    it.linkType.equals("issue", ignoreCase = true)
+                } ?: group.firstOrNull {
+                    it.linkType.equals("project", ignoreCase = true)
+                } ?: group.firstOrNull()
+            }
     }
 
     private companion object {
