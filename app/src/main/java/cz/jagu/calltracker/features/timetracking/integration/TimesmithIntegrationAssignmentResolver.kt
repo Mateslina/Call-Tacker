@@ -28,9 +28,9 @@ class TimesmithIntegrationAssignmentResolver @Inject constructor(
         refreshIntegrations: Boolean = false,
         enrichRemoteMetadata: Boolean = true
     ): List<TimeEntryIntegrationAssignment> {
-        val cleanedExplicit = explicitAssignments
-            .filter { it.isValid }
-            .distinctBy { it.dedupeKey() }
+        val cleanedExplicit = IntegrationAssignmentMerger.collapseCurrentBatch(
+            explicitAssignments
+        )
 
         val resolvedFromMappings = resolveFromTimesmithIntegrationMappings(
             projectId = projectId,
@@ -44,51 +44,22 @@ class TimesmithIntegrationAssignmentResolver @Inject constructor(
         }
 
         /*
-         * Do not let an older saved phone/contact integration assignment block the
-         * current Timesmith integration mapping.
+         * The current Timesmith project/tag mapping must be able to replace an old
+         * explicit issue assignment.
          *
-         * Project/activity mapping from Timesmith integration settings should win,
-         * because it reflects current projectMappings/tagMappings.
+         * This fixes the Redmine case:
+         * - old saved state: concrete Redmine issue
+         * - user changes the entry back to project-level link
+         * - next call must use the project link, not the old issue
          *
-         * Concrete issue links are preserved because they are more specific than
-         * project-level inheritance. For Redmine, the issue link must be the only
-         * link written for a given instance; otherwise the later project link would
-         * overwrite the issue link on /time-entries/{id}/links/{instanceId}.
+         * So for the same integration instance:
+         * - if a current mapped project exists, it wins over stale explicit issue
+         * - if no mapped project exists, a fresh explicit issue can still be used
          */
-        val explicitIssueAssignments = cleanedExplicit
-            .filter { it.hasIssueTarget }
-            .map { issueAssignment ->
-                mergeIssueWithMappedProjectAndActivity(
-                    issueAssignment = issueAssignment,
-                    mappedAssignments = resolvedFromMappings
-                )
-            }
-
-        val mappedAssignmentsWithoutExplicitIssueInstance = resolvedFromMappings
-            .filterNot { mapped ->
-                explicitIssueAssignments.any { issue ->
-                    issue.instanceId == mapped.instanceId &&
-                            issue.integrationId == mapped.integrationId
-                }
-            }
-
-        val explicitFallbackAssignments = cleanedExplicit
-            .filter { explicit ->
-                !explicit.hasIssueTarget &&
-                        mappedAssignmentsWithoutExplicitIssueInstance.none { mapped ->
-                            mapped.instanceId == explicit.instanceId &&
-                                    mapped.integrationId == explicit.integrationId &&
-                                    (mapped.hasProjectTarget || mapped.hasActivityTarget)
-                        } &&
-                        explicitIssueAssignments.none { issue ->
-                            issue.instanceId == explicit.instanceId &&
-                                    issue.integrationId == explicit.integrationId
-                        }
-            }
-
-        val merged = explicitIssueAssignments +
-                mappedAssignmentsWithoutExplicitIssueInstance +
-                explicitFallbackAssignments
+        val merged = mergeExplicitWithCurrentMappings(
+            explicitAssignments = cleanedExplicit,
+            mappedAssignments = resolvedFromMappings
+        )
 
         val enrichedMerged = if (enrichRemoteMetadata) {
             enrichAssignments(merged)
@@ -96,43 +67,91 @@ class TimesmithIntegrationAssignmentResolver @Inject constructor(
             merged
         }
 
-        return collapseAssignmentsPerIntegrationInstance(enrichedMerged)
+        return IntegrationAssignmentMerger.collapseCurrentBatch(enrichedMerged)
             .filter { it.isValid }
             .distinctBy { it.dedupeKey() }
     }
 
-
-    private fun mergeIssueWithMappedProjectAndActivity(
-        issueAssignment: TimeEntryIntegrationAssignment,
+    private fun mergeExplicitWithCurrentMappings(
+        explicitAssignments: List<TimeEntryIntegrationAssignment>,
         mappedAssignments: List<TimeEntryIntegrationAssignment>
-    ): TimeEntryIntegrationAssignment {
-        val mappedForSameInstance = mappedAssignments.filter { mapped ->
-            mapped.instanceId == issueAssignment.instanceId &&
-                    mapped.integrationId == issueAssignment.integrationId
-        }
-
-        val mappedProject = mappedForSameInstance.firstOrNull { it.hasProjectTarget }
-        val mappedActivity = mappedForSameInstance.firstOrNull { it.hasActivityTarget }
-
-        return issueAssignment.copy(
-            remoteProjectId = issueAssignment.remoteProjectId ?: mappedProject?.remoteProjectId,
-            remoteProjectKey = issueAssignment.remoteProjectKey ?: mappedProject?.remoteProjectKey,
-            remoteProjectName = issueAssignment.remoteProjectName ?: mappedProject?.remoteProjectName,
-            remoteProjectUrl = issueAssignment.remoteProjectUrl ?: mappedProject?.remoteProjectUrl,
-            remoteActivityId = issueAssignment.remoteActivityId
-                ?: mappedActivity?.remoteActivityId
-                ?: mappedProject?.remoteActivityId,
-            remoteActivityName = issueAssignment.remoteActivityName
-                ?: mappedActivity?.remoteActivityName
-                ?: mappedProject?.remoteActivityName,
-            linkType = TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE
-        )
-    }
-
-    private fun collapseAssignmentsPerIntegrationInstance(
-        assignments: List<TimeEntryIntegrationAssignment>
     ): List<TimeEntryIntegrationAssignment> {
-        return IntegrationAssignmentMerger.collapseCurrentBatch(assignments)
+        val keys = (explicitAssignments + mappedAssignments)
+            .map { it.instanceId to it.integrationId }
+            .distinct()
+
+        return keys.mapNotNull { key ->
+            val explicitForKey = explicitAssignments.filter {
+                it.instanceId == key.first && it.integrationId == key.second
+            }
+
+            val mappedForKey = mappedAssignments.filter {
+                it.instanceId == key.first && it.integrationId == key.second
+            }
+
+            val mappedProject = mappedForKey.firstOrNull { it.hasProjectTarget }
+            val mappedActivity = mappedForKey.firstOrNull { it.hasActivityTarget }
+            val explicitIssue = explicitForKey.firstOrNull { it.hasIssueTarget }
+            val explicitProject = explicitForKey.firstOrNull { it.hasProjectTarget }
+            val explicitActivity = explicitForKey.firstOrNull { it.hasActivityTarget }
+
+            when {
+                mappedProject != null -> {
+                    IntegrationAssignmentMerger.mergeMetadata(
+                        primary = mappedProject.copy(
+                            linkType = TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT
+                        ),
+                        fallbacks = listOfNotNull(
+                            mappedActivity,
+                            explicitProject,
+                            explicitActivity,
+                            explicitIssue
+                        )
+                    )
+                }
+
+                explicitProject != null -> {
+                    IntegrationAssignmentMerger.mergeMetadata(
+                        primary = explicitProject.copy(
+                            linkType = TimeEntryIntegrationAssignment.LINK_TYPE_PROJECT
+                        ),
+                        fallbacks = listOfNotNull(
+                            mappedActivity,
+                            explicitActivity,
+                            explicitIssue
+                        )
+                    )
+                }
+
+                explicitIssue != null -> {
+                    IntegrationAssignmentMerger.mergeMetadata(
+                        primary = explicitIssue.copy(
+                            linkType = TimeEntryIntegrationAssignment.LINK_TYPE_ISSUE
+                        ),
+                        fallbacks = listOfNotNull(
+                            mappedActivity,
+                            explicitActivity
+                        )
+                    )
+                }
+
+                mappedActivity != null -> {
+                    mappedActivity.copy(
+                        linkType = mappedActivity.linkType
+                            ?: TimeEntryIntegrationAssignment.LINK_TYPE_ACTIVITY
+                    )
+                }
+
+                explicitActivity != null -> {
+                    explicitActivity.copy(
+                        linkType = explicitActivity.linkType
+                            ?: TimeEntryIntegrationAssignment.LINK_TYPE_ACTIVITY
+                    )
+                }
+
+                else -> null
+            }
+        }
     }
 
     private suspend fun resolveFromTimesmithIntegrationMappings(
@@ -186,14 +205,6 @@ class TimesmithIntegrationAssignmentResolver @Inject constructor(
 
                     when {
                         projectAssignment != null -> {
-                            /*
-                             * Important:
-                             * Redmine project + Redmine activity must be stored in one
-                             * project link payload.
-                             *
-                             * Otherwise Redmine may receive the correct activity during push,
-                             * but Timesmith history keeps activityId empty visually.
-                             */
                             resolved += projectAssignment.copy(
                                 remoteActivityId = activityAssignment?.remoteActivityId,
                                 remoteActivityName = activityAssignment?.remoteActivityName
