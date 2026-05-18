@@ -42,26 +42,46 @@ class TelephonyCallMonitor @Inject constructor(
     private var isStarted = false
     private var isUsingModernCallback = false
     private var lastKnownTelephonyState: Int? = null
+
+    /**
+     * Last globally known number. This can be stale during in-call waiting.
+     * Never use it as the nested accepted call number unless it was captured during
+     * the current ringing window.
+     */
     private var lastKnownPhoneNumber: String? = null
+    private var lastKnownPhoneNumberCapturedAtMillis: Long? = null
+
+    private var wasOffhookBeforeCurrentRinging = false
+    private var currentRingingStartedAtMillis: Long? = null
+    private var currentRingingPhoneNumber: String? = null
+    private var currentRingingPhoneNumberCapturedAtMillis: Long? = null
 
     /**
      * Legacy listener:
-     * - on pre-Android 12 handles both state and number
-     * - on Android 12+ is kept only as a best-effort source of phone-number hints
+     * - pre Android 12: handles state and number together
+     * - Android 12+: kept as a best-effort phone-number hint source only
      */
     @Suppress("DEPRECATION")
     private val legacyListener = object : PhoneStateListener() {
         @Deprecated("Deprecated in Java")
         override fun onCallStateChanged(state: Int, phoneNumber: String?) {
-            capturePhoneNumber(
-                phoneNumber = phoneNumber,
-                source = "PhoneStateListener"
-            )
+            val now = System.currentTimeMillis()
+            val phoneNumberHint = phoneNumber?.takeIf { it.isNotBlank() }
+
+            if (phoneNumberHint != null) {
+                capturePhoneNumber(
+                    phoneNumber = phoneNumberHint,
+                    source = "PhoneStateListener",
+                    capturedAtMillis = now
+                )
+            }
 
             if (!isUsingModernCallback) {
                 handleTelephonyStateChanged(
                     newState = state,
-                    source = "PhoneStateListener"
+                    source = "PhoneStateListener",
+                    phoneNumberHint = phoneNumberHint,
+                    now = now
                 )
             }
         }
@@ -72,7 +92,9 @@ class TelephonyCallMonitor @Inject constructor(
         override fun onCallStateChanged(state: Int) {
             handleTelephonyStateChanged(
                 newState = state,
-                source = "TelephonyCallback"
+                source = "TelephonyCallback",
+                phoneNumberHint = null,
+                now = System.currentTimeMillis()
             )
         }
     }
@@ -185,7 +207,7 @@ class TelephonyCallMonitor @Inject constructor(
         lastKnownTelephonyState = initialState
 
         if (initialState == TelephonyManager.CALL_STATE_IDLE) {
-            lastKnownPhoneNumber = null
+            clearKnownNumber()
         }
 
         _state.value = _state.value.copy(
@@ -205,82 +227,167 @@ class TelephonyCallMonitor @Inject constructor(
         isStarted = false
         isUsingModernCallback = false
         lastKnownTelephonyState = null
-        lastKnownPhoneNumber = null
+        clearKnownNumber()
+        clearCurrentRinging()
 
         _state.value = _state.value.copy(
             isMonitoring = false,
             telephonyState = null,
             isCallOngoing = false,
+            isIncomingRinging = false,
+            isIncomingRingingDuringActiveCall = false,
+            lastIncomingRingingAtMillis = null,
             lastKnownPhoneNumber = null
         )
     }
 
     private fun capturePhoneNumber(
-        phoneNumber: String?,
-        source: String
+        phoneNumber: String,
+        source: String,
+        capturedAtMillis: Long
     ) {
-        val normalized = phoneNumber?.takeIf { it.isNotBlank() } ?: return
+        val cleaned = phoneNumber.takeIf { it.isNotBlank() } ?: return
 
-        if (normalized == lastKnownPhoneNumber) return
+        lastKnownPhoneNumber = cleaned
+        lastKnownPhoneNumberCapturedAtMillis = capturedAtMillis
 
-        lastKnownPhoneNumber = normalized
+        if (_state.value.isIncomingRinging) {
+            currentRingingPhoneNumber = cleaned
+            currentRingingPhoneNumberCapturedAtMillis = capturedAtMillis
+        }
+
         _state.value = _state.value.copy(
-            lastKnownPhoneNumber = normalized
+            lastKnownPhoneNumber = cleaned
         )
 
-        Log.d(TAG, "$source captured number=$normalized")
+        Log.d(
+            TAG,
+            "$source captured number=$cleaned, " +
+                    "isIncomingRinging=${_state.value.isIncomingRinging}, " +
+                    "capturedAtMillis=$capturedAtMillis"
+        )
     }
 
     private fun handleTelephonyStateChanged(
         newState: Int,
-        source: String
+        source: String,
+        phoneNumberHint: String?,
+        now: Long
     ) {
         val previousState = lastKnownTelephonyState
         lastKnownTelephonyState = newState
 
-        val now = System.currentTimeMillis()
+        val wasCallActiveBeforeRinging = previousState == TelephonyManager.CALL_STATE_OFFHOOK
+        val isRingingDuringActiveCall = newState == TelephonyManager.CALL_STATE_RINGING &&
+                wasCallActiveBeforeRinging
+        val isOngoingForState = newState == TelephonyManager.CALL_STATE_OFFHOOK || isRingingDuringActiveCall
+
+        if (newState == TelephonyManager.CALL_STATE_RINGING) {
+            wasOffhookBeforeCurrentRinging = wasCallActiveBeforeRinging
+            currentRingingStartedAtMillis = now
+
+            val freshHint = phoneNumberHint?.takeIf { it.isNotBlank() }
+            if (freshHint != null) {
+                currentRingingPhoneNumber = freshHint
+                currentRingingPhoneNumberCapturedAtMillis = now
+                lastKnownPhoneNumber = freshHint
+                lastKnownPhoneNumberCapturedAtMillis = now
+            } else if (!wasCallActiveBeforeRinging) {
+                currentRingingPhoneNumber = freshLastKnownNumber(now)
+                currentRingingPhoneNumberCapturedAtMillis = lastKnownPhoneNumberCapturedAtMillis
+            } else {
+                /*
+                 * Critical multicall rule:
+                 * In an already active call, the globally last-known number usually belongs
+                 * to the foreground call. If the second incoming number is not freshly
+                 * delivered during this ringing window, keep it unknown instead of using
+                 * the first call's number. Otherwise the second accepted call inherits the
+                 * first call's project/tags/integration mapping.
+                 */
+                currentRingingPhoneNumber = null
+                currentRingingPhoneNumberCapturedAtMillis = null
+            }
+        }
 
         _state.value = _state.value.copy(
             telephonyState = newState,
-            isCallOngoing = newState == TelephonyManager.CALL_STATE_OFFHOOK,
+            isCallOngoing = isOngoingForState,
+            isIncomingRinging = newState == TelephonyManager.CALL_STATE_RINGING,
+            isIncomingRingingDuringActiveCall = isRingingDuringActiveCall,
+            lastIncomingRingingAtMillis = if (newState == TelephonyManager.CALL_STATE_RINGING) {
+                now
+            } else {
+                _state.value.lastIncomingRingingAtMillis
+            },
             lastKnownPhoneNumber = lastKnownPhoneNumber
         )
 
         Log.d(
             TAG,
             "$source state changed: previousState=$previousState, newState=$newState, " +
-                    "lastKnownPhoneNumber=$lastKnownPhoneNumber"
+                    "lastKnownPhoneNumber=$lastKnownPhoneNumber, " +
+                    "currentRingingPhoneNumber=$currentRingingPhoneNumber, " +
+                    "wasOffhookBeforeCurrentRinging=$wasOffhookBeforeCurrentRinging"
         )
 
-        val started =
-            previousState != TelephonyManager.CALL_STATE_OFFHOOK &&
-                    newState == TelephonyManager.CALL_STATE_OFFHOOK
+        if (newState == TelephonyManager.CALL_STATE_RINGING) {
+            _events.tryEmit(
+                CallMonitorEvent.IncomingRinging(
+                    ringingAtMillis = now,
+                    number = currentRingingPhoneNumber,
+                    wasAlreadyInCall = wasCallActiveBeforeRinging
+                )
+            )
+        }
 
-        val ended =
-            previousState == TelephonyManager.CALL_STATE_OFFHOOK &&
-                    newState == TelephonyManager.CALL_STATE_IDLE
+        val started = previousState != TelephonyManager.CALL_STATE_OFFHOOK &&
+                newState == TelephonyManager.CALL_STATE_OFFHOOK
+
+        val ended = previousState == TelephonyManager.CALL_STATE_OFFHOOK &&
+                newState == TelephonyManager.CALL_STATE_IDLE
 
         if (started) {
+            val wasIncomingAcceptedDuringActiveCall = previousState == TelephonyManager.CALL_STATE_RINGING &&
+                    wasOffhookBeforeCurrentRinging
+
+            val startedNumber = if (wasIncomingAcceptedDuringActiveCall) {
+                currentRingingPhoneNumber
+            } else {
+                currentRingingPhoneNumber ?: lastKnownPhoneNumber
+            }
+
             _state.value = _state.value.copy(
                 lastCallStartedAtMillis = now,
                 isCallOngoing = true,
-                lastKnownPhoneNumber = lastKnownPhoneNumber
+                isIncomingRinging = false,
+                isIncomingRingingDuringActiveCall = false,
+                lastKnownPhoneNumber = startedNumber
             )
 
-            Log.d(TAG, "Emitting CallStarted event at $now with number=$lastKnownPhoneNumber")
+            Log.d(
+                TAG,
+                "Emitting CallStarted event at $now with number=$startedNumber, " +
+                        "wasIncomingAcceptedDuringActiveCall=$wasIncomingAcceptedDuringActiveCall"
+            )
 
             _events.tryEmit(
                 CallMonitorEvent.CallStarted(
                     startedAtMillis = now,
-                    number = lastKnownPhoneNumber
+                    number = startedNumber,
+                    wasIncomingAcceptedDuringActiveCall = wasIncomingAcceptedDuringActiveCall
                 )
             )
+
+            clearCurrentRinging()
         }
 
         if (ended) {
             _state.value = _state.value.copy(
                 lastCallEndedAtMillis = now,
                 isCallOngoing = false,
+                isIncomingRinging = false,
+                isIncomingRingingDuringActiveCall = false,
+                lastIncomingRingingAtMillis = null,
                 lastKnownPhoneNumber = lastKnownPhoneNumber
             )
 
@@ -288,15 +395,45 @@ class TelephonyCallMonitor @Inject constructor(
 
             _events.tryEmit(
                 CallMonitorEvent.CallEnded(
-                    endedAtMillis = now
+                    endedAtMillis = now,
+                    expectedActiveEntryId = null,
+                    mayRestoreHeldCall = false
                 )
             )
 
-            lastKnownPhoneNumber = null
+            clearKnownNumber()
+            clearCurrentRinging()
             _state.value = _state.value.copy(
                 lastKnownPhoneNumber = null
             )
         }
+
+        if (newState == TelephonyManager.CALL_STATE_IDLE && previousState == TelephonyManager.CALL_STATE_RINGING) {
+            clearCurrentRinging()
+            _state.value = _state.value.copy(
+                isIncomingRinging = false,
+                isIncomingRingingDuringActiveCall = false,
+                lastIncomingRingingAtMillis = null
+            )
+        }
+    }
+
+    private fun freshLastKnownNumber(now: Long): String? {
+        val capturedAt = lastKnownPhoneNumberCapturedAtMillis ?: return null
+        if (now - capturedAt > FRESH_NUMBER_HINT_WINDOW_MS) return null
+        return lastKnownPhoneNumber
+    }
+
+    private fun clearKnownNumber() {
+        lastKnownPhoneNumber = null
+        lastKnownPhoneNumberCapturedAtMillis = null
+    }
+
+    private fun clearCurrentRinging() {
+        wasOffhookBeforeCurrentRinging = false
+        currentRingingStartedAtMillis = null
+        currentRingingPhoneNumber = null
+        currentRingingPhoneNumberCapturedAtMillis = null
     }
 
     private fun hasReadPhoneStatePermission(): Boolean {
@@ -315,5 +452,6 @@ class TelephonyCallMonitor @Inject constructor(
 
     private companion object {
         private const val TAG = "TelephonyCallMonitor"
+        private const val FRESH_NUMBER_HINT_WINDOW_MS = 3_000L
     }
 }

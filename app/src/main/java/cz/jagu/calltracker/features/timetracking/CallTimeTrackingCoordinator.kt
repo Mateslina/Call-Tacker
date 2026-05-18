@@ -71,6 +71,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
         scope.launch {
             callMonitor.events.collect { event ->
                 when (event) {
+                    is CallMonitorEvent.IncomingRinging -> handleIncomingRinging(event)
                     is CallMonitorEvent.CallStarted -> handleCallStarted(event)
                     is CallMonitorEvent.CallEnded -> handleCallEnded(event)
                 }
@@ -154,6 +155,14 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
     }
 
+    private fun handleIncomingRinging(event: CallMonitorEvent.IncomingRinging) {
+        Log.d(
+            TAG,
+            "handleIncomingRinging: ringingAtMillis=${event.ringingAtMillis}, " +
+                    "number=${event.number}, wasAlreadyInCall=${event.wasAlreadyInCall}"
+        )
+    }
+
     private suspend fun handleCallStarted(event: CallMonitorEvent.CallStarted) {
         Log.d(TAG, "handleCallStarted: startedAtMillis=${event.startedAtMillis}, number=${event.number}")
 
@@ -162,12 +171,36 @@ class CallTimeTrackingCoordinator @Inject constructor(
             return
         }
 
-        if (store.getActiveCallSession() != null) {
-            Log.d(TAG, "Skipping call tracking start: active call session already exists")
+        val previousActiveCallSession = store.getActiveCallSession()
+        val isNestedCallStart = previousActiveCallSession != null
+
+        if (
+            isNestedCallStart &&
+            event.wasIncomingAcceptedDuringActiveCall &&
+            shouldIgnoreNestedStartBecauseIncomingWasRejected(event)
+        ) {
+            Log.d(
+                TAG,
+                "Ignoring nested CallStarted because the in-call incoming call was rejected or missed: " +
+                        "number=${event.number}, startedAtMillis=${event.startedAtMillis}"
+            )
             return
         }
 
-        val startNumber = event.number
+        if (previousActiveCallSession != null) {
+            val paused = pauseActiveCallSessionForNestedCall(previousActiveCallSession)
+            if (!paused) {
+                Log.w(TAG, "Skipping nested call tracking start: active call session could not be paused safely")
+                return
+            }
+        }
+
+        val startNumber = resolveSafeStartNumberForNewSession(
+            rawNumber = event.number,
+            previousActiveCallSession = previousActiveCallSession,
+            isNestedCallStart = isNestedCallStart,
+            wasIncomingAcceptedDuringActiveCall = event.wasIncomingAcceptedDuringActiveCall
+        )
 
         syncLatestMappingForCallStartBestEffort(startNumber)
 
@@ -185,20 +218,32 @@ class CallTimeTrackingCoordinator @Inject constructor(
             number = startNumber
         )
 
-        val currentTimer = try {
-            timesmithRepository.getCurrentTimer()
-        } catch (t: Throwable) {
-            if (isRetryableOfflineFailure(t)) {
-                Log.w(TAG, "Current timer could not be read before call start, falling back to local-only tracking", t)
-                saveLocalOnlyActiveSession(
-                    event = event,
-                    assignment = assignment,
-                    contactLookupKey = resolvedMapping?.contactLookupKey
-                )
-            } else {
-                Log.e(TAG, "Failed to read current timer before call start", t)
+        val currentTimer = if (isNestedCallStart) {
+            /*
+             * For a nested call we have already stopped and stored the previously active
+             * call in pauseActiveCallSessionForNestedCall(). Do not inspect Timesmith's
+             * current timer again here. The API can still briefly expose the just-stopped
+             * first call, and treating that as a normal pre-existing timer causes the
+             * second call to inherit/restore the first call's parameters.
+             */
+            Log.d(TAG, "Nested call start: skipping current Timesmith timer snapshot because active call was already stored as held")
+            null
+        } else {
+            try {
+                timesmithRepository.getCurrentTimer()
+            } catch (t: Throwable) {
+                if (isRetryableOfflineFailure(t)) {
+                    Log.w(TAG, "Current timer could not be read before call start, falling back to local-only tracking", t)
+                    saveLocalOnlyActiveSession(
+                        event = event,
+                        assignment = assignment,
+                        contactLookupKey = resolvedMapping?.contactLookupKey
+                    )
+                } else {
+                    Log.e(TAG, "Failed to read current timer before call start", t)
+                }
+                return
             }
-            return
         }
 
         var shouldRestorePausedTimer = false
@@ -215,13 +260,14 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 billable = currentTimer.billable
             ).safeIntegrationAssignments
 
-            store.savePausedTimer(
+            store.saveExternalPausedTimer(
                 PausedTimerSnapshot(
                     description = currentTimer.description.orEmpty(),
                     billable = currentTimer.billable,
                     projectId = currentTimer.projectId,
                     tagIds = currentTimer.safeTagIds,
-                    integrationAssignments = pausedIntegrationAssignments
+                    integrationAssignments = pausedIntegrationAssignments,
+                    isCallSession = false
                 )
             )
 
@@ -232,7 +278,9 @@ class CallTimeTrackingCoordinator @Inject constructor(
             } catch (t: Throwable) {
                 if (isRetryableOfflineFailure(t)) {
                     Log.w(TAG, "Failed to stop existing remote timer before call timer start, using local-only tracking", t)
-                    store.clearPausedTimer()
+                    if (!isNestedCallStart) {
+                        store.clearPausedTimer()
+                    }
                     saveLocalOnlyActiveSession(
                         event = event,
                         assignment = assignment,
@@ -240,7 +288,9 @@ class CallTimeTrackingCoordinator @Inject constructor(
                     )
                 } else {
                     Log.e(TAG, "Failed to stop existing remote timer before call timer start", t)
-                    store.clearPausedTimer()
+                    if (!isNestedCallStart) {
+                        store.clearPausedTimer()
+                    }
                 }
                 return
             }
@@ -258,14 +308,18 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
             if (stillRunning != null) {
                 Log.w(TAG, "Remote timer still running after stop attempt, aborting call timer start")
-                store.clearPausedTimer()
+                if (!isNestedCallStart) {
+                    store.clearPausedTimer()
+                }
                 return
             }
 
             Log.d(TAG, "Remote timer stop verified or treated as stopped")
         } else {
             Log.d(TAG, "No existing remote timer found before call start")
-            store.clearPausedTimer()
+            if (!isNestedCallStart) {
+                store.clearPausedTimer()
+            }
         }
 
         Log.d(
@@ -284,7 +338,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         if (callTimer == null) {
             Log.w(TAG, "Call timer could not be started, falling back to local-only tracking")
-            if (!shouldRestorePausedTimer) {
+            if (!shouldRestorePausedTimer && !isNestedCallStart) {
                 store.clearPausedTimer()
             }
             saveLocalOnlyActiveSession(
@@ -330,7 +384,7 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 billable = savedBillable,
                 number = startNumber,
                 contactLookupKey = resolvedMapping?.contactLookupKey,
-                shouldRestorePausedTimer = shouldRestorePausedTimer,
+                shouldRestorePausedTimer = shouldRestorePausedTimer || store.hasPausedTimers(),
                 integrationAssignments = savedIntegrationAssignments,
                 suppressIntegrationAutoMapping = assignment.suppressIntegrationAutoMapping
             )
@@ -338,8 +392,16 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         Log.d(
             TAG,
-            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable, integrationAssignments=${savedIntegrationAssignments.size}, shouldRestorePausedTimer=$shouldRestorePausedTimer"
+            "Active call session saved: entryId=${callTimer.id}, projectId=$savedProjectId, tagIds=$savedTagIds, billable=$savedBillable, integrationAssignments=${savedIntegrationAssignments.size}, shouldRestorePausedTimer=${shouldRestorePausedTimer || store.hasPausedTimers()}"
         )
+
+        if (isNestedCallStart) {
+            startNestedCallLogWatcher(
+                sessionEntryId = callTimer.id,
+                startedAtMillis = event.startedAtMillis,
+                number = startNumber
+            )
+        }
     }
 
     private suspend fun handleCallEnded(event: CallMonitorEvent.CallEnded) {
@@ -463,25 +525,41 @@ class CallTimeTrackingCoordinator @Inject constructor(
          * - project integration link
          * - issue integration link
          */
-        val baseProjectId = if (effectiveStopped != null) {
-            effectiveStopped.projectId
-        } else {
-            latestCachedMapping?.projectId ?: activeCallSession.projectId
+        val shouldApplyMappingResolvedFromFinalNumber =
+            activeCallSession.number.isNullOrBlank() &&
+                    !finalNumber.isNullOrBlank() &&
+                    latestCachedMapping != null
+
+        if (shouldApplyMappingResolvedFromFinalNumber) {
+            Log.d(
+                TAG,
+                "Active nested call was started without a reliable number. " +
+                        "Applying mapping resolved from final call log number: " +
+                        "number=$finalNumber, projectId=${latestCachedMapping?.projectId}, " +
+                        "tagIds=${latestCachedMapping?.tagIds}, " +
+                        "billable=${latestCachedMapping?.billable}"
+            )
+        }
+
+        val baseProjectId = when {
+            shouldApplyMappingResolvedFromFinalNumber -> latestCachedMapping?.projectId
+            effectiveStopped != null -> effectiveStopped.projectId
+            else -> latestCachedMapping?.projectId ?: activeCallSession.projectId
         }
 
         val baseTagIds = ensureRequiredSyncTagId(
-            tagIds = if (effectiveStopped != null) {
-                effectiveStopped.safeTagIds
-            } else {
-                latestCachedMapping?.tagIds ?: activeCallSession.tagIds
+            tagIds = when {
+                shouldApplyMappingResolvedFromFinalNumber -> latestCachedMapping?.tagIds.orEmpty()
+                effectiveStopped != null -> effectiveStopped.safeTagIds
+                else -> latestCachedMapping?.tagIds ?: activeCallSession.tagIds
             },
             requiredSyncTagId = requiredSyncTagId
         )
 
-        val baseBillable = if (effectiveStopped != null) {
-            effectiveStopped.billable
-        } else {
-            latestCachedMapping?.billable ?: activeCallSession.billable
+        val baseBillable = when {
+            shouldApplyMappingResolvedFromFinalNumber -> latestCachedMapping?.billable ?: activeCallSession.billable
+            effectiveStopped != null -> effectiveStopped.billable
+            else -> latestCachedMapping?.billable ?: activeCallSession.billable
         }
 
         val stoppedEntryIntegrationAssignments = resolveIntegrationAssignmentsFromEntryLinks(
@@ -502,6 +580,9 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
 
         val suppressIntegrationAutoMapping = when {
+            shouldApplyMappingResolvedFromFinalNumber &&
+                    latestCachedMapping?.integrationAssignments?.isNotEmpty() == true -> false
+            shouldApplyMappingResolvedFromFinalNumber -> latestCachedMapping?.suppressIntegrationAutoMapping == true
             stoppedEntrySaysNoIntegrationLinks -> true
             stoppedEntryIntegrationAssignments.isNotEmpty() -> false
             latestCachedMapping?.suppressIntegrationAutoMapping == true -> true
@@ -516,9 +597,16 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 stoppedEntryIntegrationAssignments
             }
 
+            shouldApplyMappingResolvedFromFinalNumber &&
+                    latestCachedMapping?.integrationAssignments?.isNotEmpty() == true -> {
+                latestCachedMapping.integrationAssignments
+            }
+
             /*
              * Only use cached mapping links if we do not have a current stopped entry.
-             * If we have the stopped entry, it is the source of truth.
+             * If we have the stopped entry, it is the source of truth, except when the
+             * nested call had no reliable number at start and therefore intentionally
+             * started with fallback values.
              */
             effectiveStopped == null && latestCachedMapping?.integrationAssignments?.isNotEmpty() == true -> {
                 latestCachedMapping.integrationAssignments
@@ -545,8 +633,19 @@ class CallTimeTrackingCoordinator @Inject constructor(
         val finalBillable = finalAssignment.billable
         val finalIntegrationAssignments = finalAssignment.safeIntegrationAssignments
 
-        val finalStartTime = effectiveStopped?.startTime ?: stopped?.startTime
-        val finalEndTime = effectiveStopped?.endTime ?: stopped?.endTime ?: finalStartTime
+        val finalStartMillis = callLog?.startAtMillis
+            ?.takeIf { it > 0L }
+            ?: activeCallSession.startedAtMillis
+        val finalStartTime = Instant.ofEpochMilli(finalStartMillis).toString()
+        val finalEndTime = callLog
+            ?.durationSeconds
+            ?.takeIf { it >= 0L }
+            ?.let { durationSeconds ->
+                Instant.ofEpochMilli(finalStartMillis + (durationSeconds * 1_000L)).toString()
+            }
+            ?: effectiveStopped?.endTime
+            ?: stopped?.endTime
+            ?: finalStartTime
         val finalDisplayName = callLog?.displayName ?: resolveDisplayNameForNumber(finalNumber)
         val finalDescription = buildDescription(
             displayName = finalDisplayName,
@@ -676,15 +775,11 @@ class CallTimeTrackingCoordinator @Inject constructor(
             )
         }
 
-        val pausedTimer = if (activeCallSession.shouldRestorePausedTimer) {
-            store.getPausedTimer()
-        } else {
-            Log.d(TAG, "Active call session was not marked for paused timer restore")
-            null
-        }
+        val pausedTimer = resolvePausedTimerToRestoreAfterCallEnd(
+            activeCallSession = activeCallSession
+        )
 
         store.clearActiveCallSession()
-        store.clearPausedTimer()
 
         if (pausedTimer != null) {
             restorePausedTimer(pausedTimer)
@@ -693,6 +788,454 @@ class CallTimeTrackingCoordinator @Inject constructor(
         }
 
         Log.d(TAG, "Call tracking session cleared")
+    }
+
+    private suspend fun resolvePausedTimerToRestoreAfterCallEnd(
+        activeCallSession: ActiveCallTimeTrackingSession
+    ): PausedTimerSnapshot? {
+        if (store.hasHeldCallSessions()) {
+            val heldCall = store.popHeldCallSession()
+
+            if (heldCall != null) {
+                val endedHeldCallLog = resolveEndedHeldCallLogCandidate(
+                    heldCall = heldCall,
+                    nestedStartedAtMillis = activeCallSession.startedAtMillis
+                )
+
+                if (endedHeldCallLog != null) {
+                    Log.d(
+                        TAG,
+                        "Held call snapshot will not be restored because Android call log shows " +
+                                "the previous call ended while the nested call was accepted: " +
+                                "heldNumber=${heldCall.number}, " +
+                                "callLogId=${endedHeldCallLog.id}, " +
+                                "start=${endedHeldCallLog.startAtMillis}, " +
+                                "duration=${endedHeldCallLog.durationSeconds}"
+                    )
+
+                    markDroppedHeldCallAsExportedBestEffort(
+                        heldCall = heldCall,
+                        callLog = endedHeldCallLog
+                    )
+
+                    return resolveExternalTimerToRestoreAfterCallChainEnd(
+                        activeCallSession = activeCallSession
+                    )
+                }
+
+                Log.d(TAG, "Restoring held call session after nested call end")
+                return heldCall
+            }
+        }
+
+        return resolveExternalTimerToRestoreAfterCallChainEnd(
+            activeCallSession = activeCallSession
+        )
+    }
+
+    private fun resolveExternalTimerToRestoreAfterCallChainEnd(
+        activeCallSession: ActiveCallTimeTrackingSession
+    ): PausedTimerSnapshot? {
+        return when {
+            activeCallSession.shouldRestorePausedTimer && store.hasExternalPausedTimer() -> {
+                Log.d(TAG, "Restoring original non-call Timesmith timer after final call end")
+                store.popExternalPausedTimer()
+            }
+
+            activeCallSession.shouldRestorePausedTimer -> {
+                Log.d(TAG, "Active session expected a paused timer, but none is stored")
+                null
+            }
+
+            else -> {
+                Log.d(TAG, "Active call session was not marked for paused timer restore")
+                null
+            }
+        }
+    }
+
+    private suspend fun resolveEndedHeldCallLogCandidate(
+        heldCall: PausedTimerSnapshot,
+        nestedStartedAtMillis: Long
+    ): ResolvedCallLogEntry? {
+        val heldStartedAtMillis = heldCall.startedAtMillis ?: return null
+        val heldPausedAtMillis = heldCall.pausedAtMillis ?: nestedStartedAtMillis
+        val expectedNormalizedNumber = PhoneNumberNormalizer.normalize(heldCall.number)
+
+        val candidates = try {
+            callLogResolver.resolveRecentCalls(
+                afterMillis = heldStartedAtMillis - CALL_LOG_LOOKBACK_MILLIS,
+                limit = CALL_LOG_RESOLUTION_CANDIDATE_LIMIT
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to resolve held-call completion candidates", t)
+            emptyList()
+        }
+
+        return candidates
+            .filter { candidate -> candidate.durationSeconds > 0L }
+            .mapNotNull { candidate ->
+                val startDiff = abs(candidate.startAtMillis - heldStartedAtMillis)
+                if (startDiff > HELD_CALL_START_TOLERANCE_MILLIS) {
+                    return@mapNotNull null
+                }
+
+                val candidateNormalizedNumber = PhoneNumberNormalizer.normalize(candidate.number)
+                if (
+                    expectedNormalizedNumber != null &&
+                    candidateNormalizedNumber != null &&
+                    expectedNormalizedNumber != candidateNormalizedNumber
+                ) {
+                    return@mapNotNull null
+                }
+
+                val candidateEndedAtMillis = candidate.startAtMillis +
+                        (candidate.durationSeconds.coerceAtLeast(0L) * 1_000L)
+
+                val endDiffFromNestedStart = abs(candidateEndedAtMillis - nestedStartedAtMillis)
+                val endDiffFromPause = abs(candidateEndedAtMillis - heldPausedAtMillis)
+                val bestEndDiff = minOf(endDiffFromNestedStart, endDiffFromPause)
+
+                if (bestEndDiff > HELD_CALL_END_TOLERANCE_MILLIS) {
+                    return@mapNotNull null
+                }
+
+                candidate to (startDiff + bestEndDiff)
+            }
+            .minByOrNull { (_, score) -> score }
+            ?.first
+    }
+
+    private suspend fun markDroppedHeldCallAsExportedBestEffort(
+        heldCall: PausedTimerSnapshot,
+        callLog: ResolvedCallLogEntry
+    ) {
+        val heldEntryId = heldCall.timesmithEntryId?.takeIf { it.isNotBlank() }
+        if (heldEntryId == null) {
+            Log.d(TAG, "Cannot mark dropped held call as exported: missing held Timesmith entry id")
+            return
+        }
+
+        val refreshedHeldEntry = refreshStoppedEntryWithRetry(heldEntryId)
+
+        if (refreshedHeldEntry != null) {
+            markAutomaticCallAsExported(
+                callLog = callLog,
+                stopped = null,
+                refreshedStopped = refreshedHeldEntry,
+                fallbackEntryId = heldEntryId
+            )
+        } else {
+            exportedCallsStore.markExported(callLog.id, heldEntryId)
+            Log.d(
+                TAG,
+                "Marked dropped held call as exported using stored entry id: " +
+                        "callLogId=${callLog.id}, timeEntryId=$heldEntryId"
+            )
+        }
+    }
+
+    private fun resolveSafeStartNumberForNewSession(
+        rawNumber: String?,
+        previousActiveCallSession: ActiveCallTimeTrackingSession?,
+        isNestedCallStart: Boolean,
+        wasIncomingAcceptedDuringActiveCall: Boolean
+    ): String? {
+        if (!isNestedCallStart || !wasIncomingAcceptedDuringActiveCall) {
+            return rawNumber
+        }
+
+        val previousNumber = previousActiveCallSession?.number
+        val normalizedRaw = PhoneNumberNormalizer.normalize(rawNumber)
+        val normalizedPrevious = PhoneNumberNormalizer.normalize(previousNumber)
+
+        if (normalizedRaw == null) {
+            Log.d(
+                TAG,
+                "Nested accepted call number is unknown at start. Starting with defaults; " +
+                        "final number/project/tags/integrations will be resolved from call log on end."
+            )
+            return null
+        }
+
+        if (normalizedPrevious != null && normalizedRaw == normalizedPrevious) {
+            Log.w(
+                TAG,
+                "Nested accepted call reported the same number as the held call. " +
+                        "Treating it as stale first-call number to avoid copying first-call mapping. " +
+                        "rawNumber=$rawNumber, previousNumber=$previousNumber"
+            )
+            return null
+        }
+
+        return rawNumber
+    }
+
+    private suspend fun shouldIgnoreNestedStartBecauseIncomingWasRejected(
+        event: CallMonitorEvent.CallStarted
+    ): Boolean {
+        val expectedNumber = event.number
+
+        repeat(NESTED_REJECTED_CALL_LOG_CHECK_ATTEMPTS) { attempt ->
+            if (attempt > 0) {
+                delay(NESTED_REJECTED_CALL_LOG_CHECK_DELAY_MS)
+            }
+
+            val rejectedOrMissed = resolveRejectedOrMissedNestedIncomingCallLogCandidate(
+                transitionAtMillis = event.startedAtMillis,
+                expectedNumber = expectedNumber
+            )
+
+            if (rejectedOrMissed != null) {
+                Log.d(
+                    TAG,
+                    "Detected rejected/missed in-call incoming call before nested timer start: " +
+                            "callLogId=${rejectedOrMissed.id}, " +
+                            "type=${rejectedOrMissed.type}, " +
+                            "number=${rejectedOrMissed.number}, " +
+                            "duration=${rejectedOrMissed.durationSeconds}, " +
+                            "attempt=${attempt + 1}"
+                )
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private suspend fun resolveRejectedOrMissedNestedIncomingCallLogCandidate(
+        transitionAtMillis: Long,
+        expectedNumber: String?
+    ): ResolvedCallLogEntry? {
+        val expectedNormalizedNumber = PhoneNumberNormalizer.normalize(expectedNumber)
+
+        val candidates = try {
+            callLogResolver.resolveRecentCalls(
+                afterMillis = transitionAtMillis - NESTED_REJECTED_CALL_LOG_LOOKBACK_MILLIS,
+                limit = CALL_LOG_RESOLUTION_CANDIDATE_LIMIT
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to resolve rejected nested incoming call-log candidates", t)
+            emptyList()
+        }
+
+        return candidates
+            .filter { candidate ->
+                candidate.durationSeconds == 0L &&
+                        (candidate.type == CallLog.Calls.MISSED_TYPE ||
+                                candidate.type == CallLog.Calls.REJECTED_TYPE)
+            }
+            .mapNotNull { candidate ->
+                val startDiff = abs(candidate.startAtMillis - transitionAtMillis)
+                if (startDiff > NESTED_REJECTED_CALL_LOG_START_TOLERANCE_MILLIS) {
+                    return@mapNotNull null
+                }
+
+                val candidateNormalizedNumber = PhoneNumberNormalizer.normalize(candidate.number)
+                if (
+                    expectedNormalizedNumber != null &&
+                    candidateNormalizedNumber != null &&
+                    expectedNormalizedNumber != candidateNormalizedNumber
+                ) {
+                    return@mapNotNull null
+                }
+
+                candidate to startDiff
+            }
+            .minByOrNull { (_, score) -> score }
+            ?.first
+    }
+
+    private suspend fun pauseActiveCallSessionForNestedCall(
+        activeCallSession: ActiveCallTimeTrackingSession
+    ): Boolean {
+        Log.d(
+            TAG,
+            "Nested call start detected. Pausing active call timer: " +
+                    "entryId=${activeCallSession.timesmithEntryId}, " +
+                    "number=${activeCallSession.number}, " +
+                    "startedAtMillis=${activeCallSession.startedAtMillis}"
+        )
+
+        val localOnlySession = isLocalOnlySessionId(activeCallSession.timesmithEntryId)
+
+        val stopped = if (localOnlySession) {
+            null
+        } else {
+            try {
+                timesmithRepository.stopCurrentTimer()
+            } catch (t: Throwable) {
+                Log.e(TAG, "Failed to stop active call timer before nested call start", t)
+                return false
+            }
+        }
+
+        val refreshedStopped = if (localOnlySession) {
+            null
+        } else {
+            refreshStoppedEntryWithRetry(
+                entryId = stopped?.id ?: activeCallSession.timesmithEntryId
+            )
+        }
+
+        val snapshotProjectId = refreshedStopped?.projectId ?: stopped?.projectId ?: activeCallSession.projectId
+        val snapshotTagIds = when {
+            refreshedStopped != null -> refreshedStopped.safeTagIds
+            stopped != null -> stopped.safeTagIds
+            else -> activeCallSession.safeTagIds
+        }
+        val snapshotBillable = refreshedStopped?.billable ?: stopped?.billable ?: activeCallSession.billable
+        val snapshotDescription = refreshedStopped?.description
+            ?: stopped?.description
+            ?: buildDescription(
+                displayName = resolveDisplayNameForNumber(activeCallSession.number),
+                number = activeCallSession.number
+            )
+
+        val serverAssignments = resolveIntegrationAssignmentsFromEntryLinks(
+            entry = refreshedStopped ?: stopped,
+            context = "paused active call before nested call"
+        )
+
+        val snapshotAssignments = when {
+            serverAssignments.isNotEmpty() -> serverAssignments
+            else -> activeCallSession.safeIntegrationAssignments
+        }
+
+        if (!localOnlySession && refreshedStopped != null) {
+            runCatching {
+                linkIntegrationsBestEffort(
+                    entryId = refreshedStopped.id,
+                    assignments = snapshotAssignments,
+                    context = "after pausing active call before nested call"
+                )
+            }.onFailure { throwable ->
+                Log.w(TAG, "Could not link paused active call segment before nested call", throwable)
+            }
+        }
+
+        store.pushHeldCallSession(
+            PausedTimerSnapshot(
+                description = snapshotDescription.orEmpty().ifBlank { "Call" },
+                billable = snapshotBillable,
+                projectId = snapshotProjectId,
+                tagIds = snapshotTagIds,
+                integrationAssignments = snapshotAssignments,
+                number = activeCallSession.number,
+                contactLookupKey = activeCallSession.contactLookupKey,
+                startedAtMillis = activeCallSession.startedAtMillis,
+                timesmithEntryId = refreshedStopped?.id ?: stopped?.id ?: activeCallSession.timesmithEntryId,
+                pausedAtMillis = System.currentTimeMillis(),
+                isCallSession = true,
+                suppressIntegrationAutoMapping = activeCallSession.suppressIntegrationAutoMapping
+            )
+        )
+
+        store.clearActiveCallSession()
+
+        Log.d(
+            TAG,
+            "Active call session paused for nested call. " +
+                    "stackDepth=${store.getPausedTimerStack().size}, " +
+                    "wasLocalOnly=$localOnlySession"
+        )
+
+        return true
+    }
+
+    private fun startNestedCallLogWatcher(
+        sessionEntryId: String,
+        startedAtMillis: Long,
+        number: String?
+    ) {
+        scope.launch {
+            delay(NESTED_CALL_LOG_WATCH_INITIAL_DELAY_MS)
+
+            repeat(NESTED_CALL_LOG_WATCH_ATTEMPTS) { attempt ->
+                val activeSession = store.getActiveCallSession()
+                if (activeSession?.timesmithEntryId != sessionEntryId) {
+                    Log.d(
+                        TAG,
+                        "Nested call watcher stopped: active session changed. " +
+                                "watchedEntryId=$sessionEntryId, activeEntryId=${activeSession?.timesmithEntryId}"
+                    )
+                    return@launch
+                }
+
+                val matchedCallLog = resolveFinishedNestedCallLogCandidate(
+                    startedAtMillis = startedAtMillis,
+                    expectedNumber = number
+                )
+
+                if (matchedCallLog != null) {
+                    val endedAtMillis = matchedCallLog.startAtMillis +
+                            (matchedCallLog.durationSeconds.coerceAtLeast(0L) * 1_000L)
+
+                    Log.d(
+                        TAG,
+                        "Nested call watcher detected finished nested call: " +
+                                "callLogId=${matchedCallLog.id}, " +
+                                "number=${matchedCallLog.number}, " +
+                                "duration=${matchedCallLog.durationSeconds}, " +
+                                "attempt=${attempt + 1}"
+                    )
+
+                    handleCallEnded(
+                        CallMonitorEvent.CallEnded(
+                            endedAtMillis = endedAtMillis
+                        )
+                    )
+                    return@launch
+                }
+
+                delay(NESTED_CALL_LOG_WATCH_DELAY_MS)
+            }
+
+            Log.d(
+                TAG,
+                "Nested call watcher finished without detecting call-log completion: " +
+                        "entryId=$sessionEntryId"
+            )
+        }
+    }
+
+    private suspend fun resolveFinishedNestedCallLogCandidate(
+        startedAtMillis: Long,
+        expectedNumber: String?
+    ): ResolvedCallLogEntry? {
+        val expectedNormalizedNumber = PhoneNumberNormalizer.normalize(expectedNumber)
+
+        val candidates = try {
+            callLogResolver.resolveRecentCalls(
+                afterMillis = startedAtMillis - CALL_LOG_LOOKBACK_MILLIS,
+                limit = CALL_LOG_RESOLUTION_CANDIDATE_LIMIT
+            )
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to resolve nested call-log candidates", t)
+            emptyList()
+        }
+
+        return candidates
+            .filter { candidate -> candidate.durationSeconds > 0L }
+            .mapNotNull { candidate ->
+                val startDiff = abs(candidate.startAtMillis - startedAtMillis)
+                if (startDiff > NESTED_CALL_LOG_START_TOLERANCE_MILLIS) {
+                    return@mapNotNull null
+                }
+
+                val candidateNormalizedNumber = PhoneNumberNormalizer.normalize(candidate.number)
+                if (
+                    expectedNormalizedNumber != null &&
+                    candidateNormalizedNumber != null &&
+                    expectedNormalizedNumber != candidateNormalizedNumber
+                ) {
+                    return@mapNotNull null
+                }
+
+                candidate to startDiff
+            }
+            .minByOrNull { (_, score) -> score }
+            ?.first
     }
 
     private suspend fun resolveCompletedCallLogWithRetry(
@@ -841,7 +1384,13 @@ class CallTimeTrackingCoordinator @Inject constructor(
 
         Log.d(
             TAG,
-            "Restoring previously paused remote timer: description=${pausedTimer.description}, projectId=${pausedTimer.projectId}, tagIds=$restoredTagIds, billable=${pausedTimer.billable}, integrationAssignments=${pausedTimer.safeIntegrationAssignments.size}"
+            "Restoring paused timer: " +
+                    "isCallSession=${pausedTimer.isCallSession}, " +
+                    "description=${pausedTimer.description}, " +
+                    "projectId=${pausedTimer.projectId}, " +
+                    "tagIds=$restoredTagIds, " +
+                    "billable=${pausedTimer.billable}, " +
+                    "integrationAssignments=${pausedTimer.safeIntegrationAssignments.size}"
         )
 
         try {
@@ -860,9 +1409,37 @@ class CallTimeTrackingCoordinator @Inject constructor(
                 context = "after paused timer restore"
             )
 
-            Log.d(TAG, "Previously paused remote timer restored")
+            if (pausedTimer.isCallSession) {
+                store.saveActiveCallSession(
+                    ActiveCallTimeTrackingSession(
+                        timesmithEntryId = restored.id,
+                        startedAtMillis = pausedTimer.startedAtMillis ?: System.currentTimeMillis(),
+                        projectId = restored.projectId ?: pausedTimer.projectId,
+                        tagIds = if (restored.safeTagIds.isNotEmpty()) {
+                            restored.safeTagIds
+                        } else {
+                            restoredTagIds
+                        },
+                        billable = restored.billable,
+                        number = pausedTimer.number,
+                        contactLookupKey = pausedTimer.contactLookupKey,
+                        shouldRestorePausedTimer = store.hasPausedTimers(),
+                        integrationAssignments = pausedTimer.safeIntegrationAssignments,
+                        suppressIntegrationAutoMapping = pausedTimer.suppressIntegrationAutoMapping
+                    )
+                )
+
+                Log.d(
+                    TAG,
+                    "Paused call timer restored as active call session: " +
+                            "entryId=${restored.id}, number=${pausedTimer.number}, " +
+                            "remainingStackDepth=${store.getPausedTimerStack().size}"
+                )
+            } else {
+                Log.d(TAG, "Previously paused non-call remote timer restored")
+            }
         } catch (t: Throwable) {
-            Log.e(TAG, "Failed to restore previously paused remote timer", t)
+            Log.e(TAG, "Failed to restore paused timer", t)
         }
     }
 
@@ -1346,6 +1923,16 @@ class CallTimeTrackingCoordinator @Inject constructor(
         private const val STOPPED_ENTRY_REFRESH_DELAY_MS = 250L
         private const val LOCAL_ONLY_SESSION_PREFIX = "local-only:"
         private const val SYNTHETIC_CALL_LOG_ID_PREFIX = "synthetic-call-log:"
+        private const val NESTED_CALL_LOG_WATCH_INITIAL_DELAY_MS = 1_500L
+        private const val NESTED_CALL_LOG_WATCH_DELAY_MS = 1_000L
+        private const val NESTED_CALL_LOG_WATCH_ATTEMPTS = 120
+        private const val NESTED_CALL_LOG_START_TOLERANCE_MILLIS = 45_000L
+        private const val NESTED_REJECTED_CALL_LOG_CHECK_ATTEMPTS = 8
+        private const val NESTED_REJECTED_CALL_LOG_CHECK_DELAY_MS = 500L
+        private const val NESTED_REJECTED_CALL_LOG_LOOKBACK_MILLIS = 10_000L
+        private const val NESTED_REJECTED_CALL_LOG_START_TOLERANCE_MILLIS = 8_000L
+        private const val HELD_CALL_START_TOLERANCE_MILLIS = 45_000L
+        private const val HELD_CALL_END_TOLERANCE_MILLIS = 45_000L
         private const val TAG = "CallTimeTracking"
     }
 }

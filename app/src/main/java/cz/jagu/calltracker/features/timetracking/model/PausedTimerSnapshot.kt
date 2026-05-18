@@ -5,7 +5,14 @@ data class PausedTimerSnapshot(
     val billable: Boolean,
     val projectId: String?,
     val tagIds: List<String>,
-    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList()
+    val integrationAssignments: List<TimeEntryIntegrationAssignment> = emptyList(),
+    val number: String? = null,
+    val contactLookupKey: String? = null,
+    val startedAtMillis: Long? = null,
+    val timesmithEntryId: String? = null,
+    val pausedAtMillis: Long? = null,
+    val isCallSession: Boolean = false,
+    val suppressIntegrationAutoMapping: Boolean = false
 ) {
     val safeTagIds: List<String>
         get() = tagIds.filter { it.isNotBlank() }.distinct()
